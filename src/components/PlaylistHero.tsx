@@ -1,4 +1,5 @@
-import { Check, Music, Pin, Play, Plus, Shuffle } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Check, Music, Pin, Play, Plus, Shuffle, Trash2 } from "lucide-react";
 import { useI18n } from "../i18n/I18nContext";
 import type { CollectionView } from "../types/music";
 
@@ -11,6 +12,7 @@ interface PlaylistHeroProps {
   onShufflePlay: () => void;
   onAddAllToQueue: () => void;
   onTogglePin?: () => void;
+  onDeletePlaylist?: () => void;
 }
 
 export function PlaylistHero({
@@ -22,8 +24,14 @@ export function PlaylistHero({
   onShufflePlay,
   onAddAllToQueue,
   onTogglePin,
+  onDeletePlaylist,
 }: PlaylistHeroProps) {
   const { t } = useI18n();
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  useEffect(() => {
+    setConfirmDelete(false);
+  }, [collection.id]);
 
   return (
     <section className="flex flex-col gap-6 sm:flex-row sm:items-end pb-7">
@@ -104,6 +112,29 @@ export function PlaylistHero({
             >
               <Pin className="h-3.5 w-3.5" />
               <span>{isPinned ? t("hero.pinned") : t("hero.pin")}</span>
+            </button>
+          )}
+
+          {onDeletePlaylist && (
+            <button
+              onClick={() => {
+                if (!confirmDelete) {
+                  setConfirmDelete(true);
+                  window.setTimeout(() => setConfirmDelete(false), 3500);
+                } else {
+                  setConfirmDelete(false);
+                  onDeletePlaylist();
+                }
+              }}
+              title={t("playlist.deletePlaylist")}
+              className={`glass-pill flex h-9 items-center gap-1.5 rounded-full px-3.5 text-xs font-medium transition ${
+                confirmDelete
+                  ? "border-rose-400/50 bg-rose-500/30 text-rose-100"
+                  : "text-white/65 hover:text-rose-200"
+              }`}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              {confirmDelete && <span>{t("playlist.deleteConfirmButton")}</span>}
             </button>
           )}
         </div>

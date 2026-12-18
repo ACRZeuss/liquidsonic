@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { ArrowLeft, ArrowUpDown, Disc3, Mic2, Music2, Play, Radio, Search, Sparkles } from "lucide-react";
 
+import { CreatePlaylistModal } from "./components/CreatePlaylistModal";
 import { FloatingPlayer } from "./components/FloatingPlayer";
 import { FullscreenPlayer } from "./components/FullscreenPlayer";
 import { JamDrawer } from "./components/JamDrawer";
@@ -226,6 +227,8 @@ export default function App() {
   const [showJamDrawer, setShowJamDrawer] = useState(false);
   const [isFullscreenPlayer, setIsFullscreenPlayer] = useState(false);
   const [showShortcutsModal, setShowShortcutsModal] = useState(false);
+  const [showCreatePlaylistModal, setShowCreatePlaylistModal] = useState(false);
+  const [createPlaylistInitialTrack, setCreatePlaylistInitialTrack] = useState<Track | null>(null);
   const [structuredLyrics, setStructuredLyrics] = useState<StructuredLyrics | null>(null);
   const [lyrics, setLyrics] = useState<string | null>(null);
   const [loadingLyrics, setLoadingLyrics] = useState(false);
@@ -1618,6 +1621,11 @@ export default function App() {
 
       // Escape closes active modal/drawer (FullscreenPlayer handles its own Escape)
       if (key === "Escape") {
+        if (showCreatePlaylistModal) {
+          e.preventDefault();
+          setShowCreatePlaylistModal(false);
+          return;
+        }
         if (showShortcutsModal) {
           e.preventDefault();
           setShowShortcutsModal(false);
@@ -1645,7 +1653,7 @@ export default function App() {
       }
 
       // Ignore all other shortcuts while typing in inputs or inside LoginModal
-      if (isTypingTarget(e.target) || showLoginModal) return;
+      if (isTypingTarget(e.target) || showLoginModal || showCreatePlaylistModal) return;
 
       // Alt + Left / Right -> Navigation History Back / Forward
       if (e.altKey && key === "ArrowLeft") {
@@ -1813,6 +1821,7 @@ export default function App() {
     handleSeek,
     handleTogglePlay,
     handleVolumeChange,
+    showCreatePlaylistModal,
     showJamDrawer,
     showLoginModal,
     showShortcutsModal,
@@ -2269,6 +2278,134 @@ export default function App() {
     );
   };
 
+  // ---- Navidrome / Subsonic Playlist Management ----
+  const openCreatePlaylistModal = useCallback((initialTrack: Track | null = null) => {
+    setCreatePlaylistInitialTrack(initialTrack);
+    setShowCreatePlaylistModal(true);
+  }, []);
+
+  const handleCreatePlaylist = useCallback(
+    async (name: string, initialTrack: Track | null) => {
+      try {
+        if (connection.mode === "connected" && isTauriRuntime()) {
+          const created = await api.createPlaylist(name, initialTrack ? [initialTrack.id] : []);
+          const pls = await api.getPlaylists().catch(() => playlists);
+          setPlaylists(pls);
+          showToast(t("playlist.toastCreated", { name }));
+          const targetId = created?.id ?? pls.find((p) => p.name === name)?.id;
+          if (targetId && !initialTrack) {
+            await handleSelectPlaylist(targetId);
+          }
+        } else {
+          const newId = `demo-pl-${Date.now()}`;
+          const newPl: PlaylistSummary = {
+            id: newId,
+            name,
+            comment: "",
+            owner: t("common.demoListener"),
+            songCount: initialTrack ? 1 : 0,
+            duration: initialTrack?.duration ?? 0,
+            coverArt: initialTrack?.coverArt ?? null,
+            public: false,
+          };
+          setPlaylists((prev) => [newPl, ...prev]);
+          showToast(t("playlist.toastCreated", { name }));
+        }
+      } catch (err) {
+        setAudioError(String(err));
+      }
+    },
+    [connection.mode, handleSelectPlaylist, playlists, showToast, t]
+  );
+
+  const handleAddTrackToPlaylist = useCallback(
+    async (playlistId: string, track: Track) => {
+      const targetPl = playlists.find((p) => p.id === playlistId);
+      const playlistName = targetPl?.name ?? t("common.playlist");
+      try {
+        if (connection.mode === "connected" && isTauriRuntime()) {
+          await api.addSongsToPlaylist(playlistId, [track.id]);
+          const pls = await api.getPlaylists().catch(() => null);
+          if (pls) setPlaylists(pls);
+          if (activeNav === "playlist" && activeCollection.kind === "playlist" && activeCollection.id === playlistId) {
+            await handleSelectPlaylist(playlistId, false);
+          }
+        } else {
+          setPlaylists((prev) =>
+            prev.map((p) =>
+              p.id === playlistId
+                ? { ...p, songCount: p.songCount + 1, duration: p.duration + track.duration }
+                : p
+            )
+          );
+          if (activeNav === "playlist" && activeCollection.kind === "playlist" && activeCollection.id === playlistId) {
+            setActiveCollection((prev) => ({
+              ...prev,
+              tracks: [...prev.tracks, track],
+            }));
+          }
+        }
+        showToast(t("playlist.toastAdded", { title: track.title, playlist: playlistName }));
+      } catch (err) {
+        setAudioError(String(err));
+      }
+    },
+    [activeCollection.id, activeCollection.kind, activeNav, connection.mode, handleSelectPlaylist, playlists, showToast, t]
+  );
+
+  const handleRemoveTrackFromPlaylist = useCallback(
+    async (index: number, track: Track) => {
+      if (activeCollection.kind !== "playlist") return;
+      const playlistId = activeCollection.id;
+      try {
+        if (connection.mode === "connected" && isTauriRuntime()) {
+          await api.removeSongFromPlaylist(playlistId, index);
+          const pls = await api.getPlaylists().catch(() => null);
+          if (pls) setPlaylists(pls);
+          await handleSelectPlaylist(playlistId, false);
+        } else {
+          setActiveCollection((prev) => ({
+            ...prev,
+            tracks: prev.tracks.filter((_, i) => i !== index),
+          }));
+          setPlaylists((prev) =>
+            prev.map((p) =>
+              p.id === playlistId
+                ? { ...p, songCount: Math.max(0, p.songCount - 1) }
+                : p
+            )
+          );
+        }
+        showToast(t("playlist.toastRemoved", { title: track.title }));
+      } catch (err) {
+        setAudioError(String(err));
+      }
+    },
+    [activeCollection.id, activeCollection.kind, connection.mode, handleSelectPlaylist, showToast, t]
+  );
+
+  const handleDeletePlaylist = useCallback(
+    async (playlistId: string, playlistName: string) => {
+      try {
+        if (connection.mode === "connected" && isTauriRuntime()) {
+          await api.deletePlaylist(playlistId);
+          const pls = await api.getPlaylists().catch(() =>
+            playlists.filter((p) => p.id !== playlistId)
+          );
+          setPlaylists(pls);
+        } else {
+          setPlaylists((prev) => prev.filter((p) => p.id !== playlistId));
+        }
+        setPinnedIds((prev) => prev.filter((id) => id !== playlistId));
+        navigateToSection("home");
+        showToast(t("playlist.toastDeleted", { name: playlistName }));
+      } catch (err) {
+        setAudioError(String(err));
+      }
+    },
+    [connection.mode, navigateToSection, playlists, showToast, t]
+  );
+
   const handleShufflePlayCollection = () => {
     if (activeCollection.tracks.length === 0) return;
     const shuffled = [...activeCollection.tracks].sort(() => Math.random() - 0.5);
@@ -2384,6 +2521,7 @@ export default function App() {
           onSearchChange={handleSearchChange}
           onSelectNav={(nav) => navigateToSection(nav)}
           onSelectPlaylist={(id) => handleSelectPlaylist(id)}
+          onCreatePlaylist={() => openCreatePlaylistModal(null)}
           onOpenLogin={() => handleOpenSettings("server")}
         />
 
@@ -2418,15 +2556,26 @@ export default function App() {
                     ? () => handleTogglePin(activeCollection.id)
                     : undefined
                 }
+                onDeletePlaylist={
+                  activeCollection.kind === "playlist"
+                    ? () => handleDeletePlaylist(activeCollection.id, activeCollection.title)
+                    : undefined
+                }
               />
               <TrackTable
                 tracks={activeCollection.tracks}
+                playlists={playlists}
                 currentTrackId={currentTrack?.id}
                 isPlaying={isPlaying}
                 coverMap={coverMap}
                 onPlayTrack={(_track, idx) => startTrackAtIndex(activeCollection.tracks, idx)}
                 onPlayNext={handlePlayNext}
                 onAddToQueue={handleAddToQueue}
+                onAddToPlaylist={handleAddTrackToPlaylist}
+                onCreatePlaylistWithTrack={(track) => openCreatePlaylistModal(track)}
+                onRemoveFromPlaylist={
+                  activeCollection.kind === "playlist" ? handleRemoveTrackFromPlaylist : undefined
+                }
               />
             </div>
           )}
@@ -2529,12 +2678,15 @@ export default function App() {
               </div>
               <TrackTable
                 tracks={sortedSongs.slice(0, 80)}
+                playlists={playlists}
                 currentTrackId={currentTrack?.id}
                 isPlaying={isPlaying}
                 coverMap={coverMap}
                 onPlayTrack={(_track, idx) => startTrackAtIndex(sortedSongs, idx)}
                 onPlayNext={handlePlayNext}
                 onAddToQueue={handleAddToQueue}
+                onAddToPlaylist={handleAddTrackToPlaylist}
+                onCreatePlaylistWithTrack={(track) => openCreatePlaylistModal(track)}
               />
             </div>
           )}
@@ -2767,6 +2919,7 @@ export default function App() {
 
               <TrackTable
                 tracks={sortedSongs.slice(0, visibleSongsCount)}
+                playlists={playlists}
                 currentTrackId={currentTrack?.id}
                 isPlaying={isPlaying}
                 coverMap={coverMap}
@@ -2774,6 +2927,8 @@ export default function App() {
                 onPlayTrack={(_track, idx) => startTrackAtIndex(sortedSongs, idx)}
                 onPlayNext={handlePlayNext}
                 onAddToQueue={handleAddToQueue}
+                onAddToPlaylist={handleAddTrackToPlaylist}
+                onCreatePlaylistWithTrack={(track) => openCreatePlaylistModal(track)}
               />
 
               {sortedSongs.length > visibleSongsCount && (
@@ -2816,6 +2971,7 @@ export default function App() {
                 </h3>
                 <TrackTable
                   tracks={searchResults?.songs ?? []}
+                  playlists={playlists}
                   currentTrackId={currentTrack?.id}
                   isPlaying={isPlaying}
                   coverMap={coverMap}
@@ -2824,6 +2980,8 @@ export default function App() {
                   }
                   onPlayNext={handlePlayNext}
                   onAddToQueue={handleAddToQueue}
+                  onAddToPlaylist={handleAddTrackToPlaylist}
+                  onCreatePlaylistWithTrack={(track) => openCreatePlaylistModal(track)}
                 />
               </div>
             </div>
@@ -2926,6 +3084,14 @@ export default function App() {
         onResync={handleResyncJam}
         onToggleAllowGuestControl={setJamAllowGuestControl}
         onRelayUrlChange={handleJamRelayUrlChange}
+      />
+
+      {/* Create New Playlist Modal */}
+      <CreatePlaylistModal
+        isOpen={showCreatePlaylistModal}
+        initialTrack={createPlaylistInitialTrack}
+        onClose={() => setShowCreatePlaylistModal(false)}
+        onCreate={handleCreatePlaylist}
       />
 
       {/* Keyboard & Mouse Shortcuts Cheatsheet Modal */}

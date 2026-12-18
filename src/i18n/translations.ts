@@ -113,6 +113,23 @@ export const translations = {
     "jam.toastHostOnly": "Only the Host can control playback in this Jam",
     "jam.enterValidCode": "Please enter a valid room code (e.g. LS-7K4M9P).",
 
+    // Playlist Management
+    "playlist.addToPlaylist": "Add to Playlist",
+    "playlist.newPlaylist": "New Playlist",
+    "playlist.createTitle": "Create New Playlist",
+    "playlist.namePlaceholder": "Playlist name...",
+    "playlist.createButton": "Create",
+    "playlist.creating": "Creating...",
+    "playlist.withInitialTrack": "Will include “{title}”",
+    "playlist.removeFromPlaylist": "Remove from Playlist",
+    "playlist.deletePlaylist": "Delete Playlist",
+    "playlist.deleteConfirmButton": "Confirm Delete?",
+    "playlist.noPlaylists": "No playlists yet",
+    "playlist.toastAdded": "Added “{title}” to “{playlist}”",
+    "playlist.toastRemoved": "Removed “{title}” from playlist",
+    "playlist.toastCreated": "Created playlist “{name}”",
+    "playlist.toastDeleted": "Deleted playlist “{name}”",
+
     // Sidebar
     "sidebar.searchPlaceholder": "Search songs, artists, albums...",
     "sidebar.clearSearch": "Clear search",
@@ -364,6 +381,23 @@ export const translations = {
     "jam.toastSentToHost": "“{title}” Jam kuyruğuna gönderildi",
     "jam.toastHostOnly": "Bu Jam'de oynatmayı sadece Host kontrol edebilir",
     "jam.enterValidCode": "Lütfen geçerli bir oda kodu girin (örn. LS-7K4M9P).",
+
+    // Çalma Listesi Yönetimi
+    "playlist.addToPlaylist": "Çalma Listesine Ekle",
+    "playlist.newPlaylist": "Yeni Çalma Listesi",
+    "playlist.createTitle": "Yeni Çalma Listesi Oluştur",
+    "playlist.namePlaceholder": "Çalma listesi adı...",
+    "playlist.createButton": "Oluştur",
+    "playlist.creating": "Oluşturuluyor...",
+    "playlist.withInitialTrack": "“{title}” şarkısı eklenecek",
+    "playlist.removeFromPlaylist": "Çalma Listesinden Çıkar",
+    "playlist.deletePlaylist": "Çalma Listesini Sil",
+    "playlist.deleteConfirmButton": "Silmeyi Onayla?",
+    "playlist.noPlaylists": "Henüz çalma listesi yok",
+    "playlist.toastAdded": "“{title}”, “{playlist}” listesine eklendi",
+    "playlist.toastRemoved": "“{title}” çalma listesinden çıkarıldı",
+    "playlist.toastCreated": "“{name}” çalma listesi oluşturuldu",
+    "playlist.toastDeleted": "“{name}” çalma listesi silindi",
 
     // Sidebar
     "sidebar.searchPlaceholder": "Şarkı, sanatçı, albüm ara...",

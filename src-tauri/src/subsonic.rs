@@ -298,6 +298,60 @@ impl SubsonicClient {
         })
     }
 
+    /// Creates a new playlist on Navidrome/Subsonic via `/rest/createPlaylist`.
+    pub async fn create_playlist(
+        &self,
+        name: &str,
+        song_ids: &[String],
+    ) -> Result<Option<PlaylistSummary>, SubsonicError> {
+        let mut params: Vec<(&str, String)> = vec![("name", name.trim().to_string())];
+        for sid in song_ids {
+            params.push(("songId", sid.clone()));
+        }
+        let root = self.request_json("createPlaylist", &params).await?;
+        Ok(root.get("playlist").map(parse_playlist_summary))
+    }
+
+    /// Adds one or more songs to an existing playlist via `/rest/updatePlaylist`.
+    pub async fn add_songs_to_playlist(
+        &self,
+        playlist_id: &str,
+        song_ids: &[String],
+    ) -> Result<(), SubsonicError> {
+        let mut params: Vec<(&str, String)> = vec![("playlistId", playlist_id.to_string())];
+        for sid in song_ids {
+            params.push(("songIdToAdd", sid.clone()));
+        }
+        let _ = self.request_json("updatePlaylist", &params).await?;
+        Ok(())
+    }
+
+    /// Removes a song at `song_index` from a playlist via `/rest/updatePlaylist`.
+    pub async fn remove_song_from_playlist(
+        &self,
+        playlist_id: &str,
+        song_index: u32,
+    ) -> Result<(), SubsonicError> {
+        let _ = self
+            .request_json(
+                "updatePlaylist",
+                &[
+                    ("playlistId", playlist_id.to_string()),
+                    ("songIndexToRemove", song_index.to_string()),
+                ],
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// Deletes a playlist via `/rest/deletePlaylist`.
+    pub async fn delete_playlist(&self, playlist_id: &str) -> Result<(), SubsonicError> {
+        let _ = self
+            .request_json("deletePlaylist", &[("id", playlist_id.to_string())])
+            .await?;
+        Ok(())
+    }
+
     pub async fn get_album_list2(
         &self,
         list_type: &str,

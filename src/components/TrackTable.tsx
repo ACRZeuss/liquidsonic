@@ -1,11 +1,24 @@
 import { useEffect, useState } from "react";
-import { Clock, ListEnd, ListPlus, Music2, Pause, Play } from "lucide-react";
+import {
+  ChevronRight,
+  Clock,
+  FolderPlus,
+  ListEnd,
+  ListMusic,
+  ListPlus,
+  Music2,
+  Pause,
+  Play,
+  Plus,
+  Trash2,
+} from "lucide-react";
 import { useI18n } from "../i18n/I18nContext";
-import type { Track } from "../types/music";
+import type { PlaylistSummary, Track } from "../types/music";
 import { formatAddedDate, formatAudioBadge, formatTime } from "../utils/format";
 
 interface TrackTableProps {
   tracks: Track[];
+  playlists?: PlaylistSummary[];
   currentTrackId?: string | null;
   isPlaying: boolean;
   coverMap: Record<string, string>;
@@ -13,6 +26,9 @@ interface TrackTableProps {
   onPlayTrack: (track: Track, index: number) => void;
   onPlayNext?: (track: Track) => void;
   onAddToQueue: (track: Track) => void;
+  onAddToPlaylist?: (playlistId: string, track: Track) => void;
+  onCreatePlaylistWithTrack?: (track: Track) => void;
+  onRemoveFromPlaylist?: (index: number, track: Track) => void;
 }
 
 interface ContextMenuState {
@@ -24,6 +40,7 @@ interface ContextMenuState {
 
 export function TrackTable({
   tracks,
+  playlists = [],
   currentTrackId,
   isPlaying,
   coverMap,
@@ -31,13 +48,20 @@ export function TrackTable({
   onPlayTrack,
   onPlayNext,
   onAddToQueue,
+  onAddToPlaylist,
+  onCreatePlaylistWithTrack,
+  onRemoveFromPlaylist,
 }: TrackTableProps) {
   const { locale, t } = useI18n();
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
+  const [showPlaylistSubmenu, setShowPlaylistSubmenu] = useState(false);
 
   useEffect(() => {
     if (!contextMenu) return;
-    const close = () => setContextMenu(null);
+    const close = () => {
+      setContextMenu(null);
+      setShowPlaylistSubmenu(false);
+    };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") close();
     };
@@ -100,22 +124,21 @@ export function TrackTable({
               onDoubleClick={() => onPlayTrack(track, idx)}
               onClick={() => onPlayTrack(track, idx)}
               onAuxClick={(e) => {
-                // Middle mouse button instantly adds track to queue
                 if (e.button === 1) {
                   e.preventDefault();
                   onAddToQueue(track);
                 }
               }}
               onMouseDown={(e) => {
-                // Prevent auto-scroll wheel icon on Windows when middle-clicking a row
                 if (e.button === 1) e.preventDefault();
               }}
               onContextMenu={(e) => {
                 e.preventDefault();
-                const menuW = 200;
-                const menuH = 140;
+                const menuW = 224;
+                const menuH = 260;
                 const x = Math.min(e.clientX, window.innerWidth - menuW - 12);
                 const y = Math.min(e.clientY, window.innerHeight - menuH - 12);
+                setShowPlaylistSubmenu(false);
                 setContextMenu({ x, y, track, index: idx });
               }}
               className={`group grid cursor-pointer items-center gap-4 rounded-xl px-4 py-2.5 transition ${
@@ -225,11 +248,12 @@ export function TrackTable({
         <div
           style={{ left: contextMenu.x, top: contextMenu.y }}
           onClick={(e) => e.stopPropagation()}
-          className="glass-floating fixed z-50 w-52 rounded-2xl p-1.5 text-xs text-white"
+          className="glass-popover fixed z-50 w-56 rounded-2xl p-1.5 text-xs text-white"
         >
           <div className="truncate border-b border-white/10 px-2.5 py-1.5 text-[11px] font-semibold text-white/60">
             {contextMenu.track.title}
           </div>
+
           <button
             type="button"
             onClick={() => {
@@ -241,6 +265,7 @@ export function TrackTable({
             <Play className="h-3.5 w-3.5 fill-current" />
             <span>{t("context.playNow")}</span>
           </button>
+
           {onPlayNext && (
             <button
               type="button"
@@ -254,6 +279,7 @@ export function TrackTable({
               <span>{t("context.playNext")}</span>
             </button>
           )}
+
           <button
             type="button"
             onClick={() => {
@@ -265,6 +291,84 @@ export function TrackTable({
             <ListPlus className="h-3.5 w-3.5" />
             <span>{t("context.addToQueue")}</span>
           </button>
+
+          {/* Add to Playlist expandable section */}
+          {(onAddToPlaylist || onCreatePlaylistWithTrack) && (
+            <div className="mt-1 border-t border-white/10 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowPlaylistSubmenu((v) => !v)}
+                className="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left hover:bg-white/15 transition"
+              >
+                <span className="flex items-center gap-2.5">
+                  <FolderPlus className="h-3.5 w-3.5 text-violet-300" />
+                  <span>{t("playlist.addToPlaylist")}</span>
+                </span>
+                <ChevronRight
+                  className={`h-3.5 w-3.5 text-white/55 transition-transform ${
+                    showPlaylistSubmenu ? "rotate-90" : ""
+                  }`}
+                />
+              </button>
+
+              {showPlaylistSubmenu && (
+                <div className="mt-1 flex max-h-44 flex-col gap-0.5 overflow-y-auto rounded-xl bg-black/25 p-1">
+                  {onCreatePlaylistWithTrack && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onCreatePlaylistWithTrack(contextMenu.track);
+                        setContextMenu(null);
+                        setShowPlaylistSubmenu(false);
+                      }}
+                      className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left font-semibold text-violet-200 hover:bg-white/15 transition"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>{t("playlist.newPlaylist")}</span>
+                    </button>
+                  )}
+                  {playlists.length === 0 ? (
+                    <div className="px-2 py-1.5 text-[11px] text-white/45">
+                      {t("playlist.noPlaylists")}
+                    </div>
+                  ) : (
+                    playlists.map((pl) => (
+                      <button
+                        key={pl.id}
+                        type="button"
+                        onClick={() => {
+                          onAddToPlaylist?.(pl.id, contextMenu.track);
+                          setContextMenu(null);
+                          setShowPlaylistSubmenu(false);
+                        }}
+                        className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-white/85 hover:bg-white/15 hover:text-white transition"
+                      >
+                        <ListMusic className="h-3 w-3 shrink-0 text-white/50" />
+                        <span className="truncate">{pl.name}</span>
+                      </button>
+                    ))
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Remove from current Playlist */}
+          {onRemoveFromPlaylist && (
+            <div className="mt-1 border-t border-white/10 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  onRemoveFromPlaylist(contextMenu.index, contextMenu.track);
+                  setContextMenu(null);
+                }}
+                className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-rose-300 hover:bg-rose-500/20 transition"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>{t("playlist.removeFromPlaylist")}</span>
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>

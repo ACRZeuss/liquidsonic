@@ -8,6 +8,7 @@ import {
   Mic2,
   Music2,
   Pin,
+  Plus,
   Radio,
   Search,
   Server,
@@ -29,6 +30,7 @@ interface SidebarProps {
   onSearchChange: (q: string) => void;
   onSelectNav: (nav: NavSection) => void;
   onSelectPlaylist: (id: string) => void;
+  onCreatePlaylist: () => void;
   onOpenLogin: () => void;
 }
 
@@ -44,6 +46,7 @@ export function Sidebar({
   onSearchChange,
   onSelectNav,
   onSelectPlaylist,
+  onCreatePlaylist,
   onOpenLogin,
 }: SidebarProps) {
   const { t } = useI18n();
@@ -212,31 +215,40 @@ export function Sidebar({
             })}
           </div>
 
-          {/* All Playlists */}
-          {playlists.length > 0 && (
-            <div className="flex flex-col gap-1 pt-1">
-              <div className="px-2.5 text-[11px] font-medium text-white/45">
+          {/* All Playlists + Create New Playlist Button */}
+          <div className="flex flex-col gap-1 pt-1">
+            <div className="flex items-center justify-between px-2.5">
+              <span className="text-[11px] font-medium text-white/45">
                 {t("common.playlists")}
-              </div>
-              {playlists.map((pl) => {
-                const active = activeNav === "playlist" && selectedPlaylistId === pl.id;
-                return (
-                  <button
-                    key={pl.id}
-                    onClick={() => onSelectPlaylist(pl.id)}
-                    className={`flex items-center gap-2.5 rounded-xl px-3 py-1.5 text-left text-[12.5px] transition ${
-                      active
-                        ? "bg-white/14 text-white font-medium"
-                        : "text-white/65 hover:bg-white/[0.06] hover:text-white"
-                    }`}
-                  >
-                    <ListMusic className="h-3.5 w-3.5 shrink-0 opacity-70" />
-                    <span className="truncate">{pl.name}</span>
-                  </button>
-                );
-              })}
+              </span>
+              <button
+                type="button"
+                onClick={onCreatePlaylist}
+                title={t("playlist.newPlaylist")}
+                aria-label={t("playlist.newPlaylist")}
+                className="flex h-5 w-5 items-center justify-center rounded-md text-white/50 hover:bg-white/15 hover:text-white transition"
+              >
+                <Plus className="h-3.5 w-3.5" />
+              </button>
             </div>
-          )}
+            {playlists.map((pl) => {
+              const active = activeNav === "playlist" && selectedPlaylistId === pl.id;
+              return (
+                <button
+                  key={pl.id}
+                  onClick={() => onSelectPlaylist(pl.id)}
+                  className={`flex items-center gap-2.5 rounded-xl px-3 py-1.5 text-left text-[12.5px] transition ${
+                    active
+                      ? "bg-white/14 text-white font-medium"
+                      : "text-white/65 hover:bg-white/[0.06] hover:text-white"
+                  }`}
+                >
+                  <ListMusic className="h-3.5 w-3.5 shrink-0 opacity-70" />
+                  <span className="truncate">{pl.name}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 

@@ -104,6 +104,58 @@ pub async fn subsonic_get_playlist(
 }
 
 #[tauri::command]
+pub async fn subsonic_create_playlist(
+    state: State<'_, AppState>,
+    name: String,
+    song_ids: Option<Vec<String>>,
+) -> Result<Option<PlaylistSummary>, String> {
+    let ids = song_ids.unwrap_or_default();
+    state
+        .subsonic
+        .create_playlist(&name, &ids)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn subsonic_add_songs_to_playlist(
+    state: State<'_, AppState>,
+    playlist_id: String,
+    song_ids: Vec<String>,
+) -> Result<(), String> {
+    state
+        .subsonic
+        .add_songs_to_playlist(&playlist_id, &song_ids)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn subsonic_remove_song_from_playlist(
+    state: State<'_, AppState>,
+    playlist_id: String,
+    song_index: u32,
+) -> Result<(), String> {
+    state
+        .subsonic
+        .remove_song_from_playlist(&playlist_id, song_index)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn subsonic_delete_playlist(
+    state: State<'_, AppState>,
+    playlist_id: String,
+) -> Result<(), String> {
+    state
+        .subsonic
+        .delete_playlist(&playlist_id)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 pub async fn subsonic_get_album_list2(
     state: State<'_, AppState>,
     list_type: String,

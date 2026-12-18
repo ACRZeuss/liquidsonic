@@ -54,6 +54,22 @@ export const api = {
     return invoke<PlaylistDetail>("subsonic_get_playlist", { id });
   },
 
+  createPlaylist(name: string, songIds?: string[]): Promise<PlaylistSummary | null> {
+    return invoke<PlaylistSummary | null>("subsonic_create_playlist", { name, songIds });
+  },
+
+  addSongsToPlaylist(playlistId: string, songIds: string[]): Promise<void> {
+    return invoke("subsonic_add_songs_to_playlist", { playlistId, songIds });
+  },
+
+  removeSongFromPlaylist(playlistId: string, songIndex: number): Promise<void> {
+    return invoke("subsonic_remove_song_from_playlist", { playlistId, songIndex });
+  },
+
+  deletePlaylist(playlistId: string): Promise<void> {
+    return invoke("subsonic_delete_playlist", { playlistId });
+  },
+
   getAlbumList2(
     listType: "recent" | "newest" | "frequent" | "random" | "alphabeticalByName",
     size = 24,
