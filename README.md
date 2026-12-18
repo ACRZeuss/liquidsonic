@@ -1,119 +1,119 @@
 # LiquidSonic
 
-**Tauri v2**, **Rust** ve **React + Tailwind CSS** ile geliştirilmiş; Apple Music'in modern masaüstü arayüzünden ilham alan, **Liquid Glass** estetiğine sahip ultra hafif **Navidrome / OpenSubsonic** masaüstü müzik istemcisi.
+An ultra-lightweight **Navidrome / OpenSubsonic** desktop music client built with **Tauri v2**, **Rust**, and **React + Tailwind CSS**, inspired by Apple Music's modern **Liquid Glass** aesthetic.
 
 ---
 
-## Öne Çıkan Özellikler
+## Key Features
 
-### Liquid Glass Tasarım & Dinamik Ambiyans
-- **Dinamik Ambiyans Arka Planı:** Çalan şarkının veya seçili albüm/çalma listesinin kapağından `<canvas>` ile baskın 2 renk çıkarılır ve tüm ekranı kaplayan yumuşak radial gradient arka plan (`--bg-accent-1`, `--bg-accent-2`) gerçek zamanlı güncellenir.
-- **Yüzen Liquid Glass Oynatıcı:** Tam yuvarlatılmış (`rounded-full`) cam kapsül oynatıcı, kaydırılan kapakların renklerini yüksek doygunluklu `backdrop-blur` ile yansıtır.
-- **Özel Pencere Çubuğu:** `decorations: false` ile sürüklenebilir, minimal şeffaf başlık çubuğu ve canlı sunucu / Discord RPC durum rozetleri.
+### Liquid Glass UI & Dynamic Ambience
+- **Dynamic Ambient Background:** Extracts the 2 dominant colors from the active track or album cover using an offscreen `<canvas>` and smoothly updates the full-viewport radial gradient (`--bg-accent-1`, `--bg-accent-2`).
+- **Floating Liquid Glass Player:** Full-pill (`rounded-full`) floating capsule with high-saturation `backdrop-blur` refraction so scrolling album artwork shines vividly through the glass.
+- **Custom Frameless Titlebar:** Draggable (`decorations: false`) translucent window bar with live server status, Discord RPC indicator, and one-click library refresh.
 
-### Kayıpsız Ses Motoru (Rust)
-- **`rodio` + `symphonia-all`:** Doğrudan `/rest/stream` endpoint'inden **FLAC, ALAC, WAV, MP3, OGG** akışı.
-- **Aşamalı Akış (Progressive Streaming):** Tüm dosyanın inmesini beklemeden ilk 64 KB ulaştığında oynatmaya başlar; hızlı şarkı değiştirmede eski akış anında kesilir.
-- **Akıllı Ön Yükleme & Önbellek:** Kuyruktaki sıradaki şarkıyı arka planda önceden belleğe alır, son 4 şarkıyı önbellekte tutar ve `Unseekable` durumlarında kesintisiz sarma (seek) yedeği sunar.
+### Lossless Rust Audio Engine
+- **`rodio` + `symphonia-all`:** Streams **FLAC, ALAC, WAV, MP3, and OGG** directly from `/rest/stream` without forced transcoding.
+- **Progressive Streaming:** Begins playback as soon as the first 64 KB arrives instead of waiting for the full FLAC file to download; immediately aborts stale streams on rapid track skipping.
+- **Smart Preloading & Cache:** Automatically pre-buffers the next queued track in the background, caches the last 4 streams in memory, and includes seamless seek fallback (`skip_duration`) for streams without `Content-Length` or seek tables.
 
-### Tam Ekran "Şimdi Çalınıyor" & Senkronize Şarkı Sözleri
-- Büyük yuvarlatılmış albüm kapağı ve sağda Apple Music tarzı otomatik kayan **senkronize şarkı sözleri**.
-- **3 Katmanlı Söz Motoru:** Navidrome OpenSubsonic `getLyricsBySongId` → klasik `getLyrics` (LRC destekli) → ücretsiz **LRCLIB** yedeği.
-- Herhangi bir şarkı sözü satırına tıklayarak doğrudan o saniyeye sarma, `F11` ile gerçek tam ekran, `Esc` ile çıkış.
+### Fullscreen Now Playing & Synced Lyrics
+- Split-view fullscreen player featuring large rounded album art on the left and Apple Music-style auto-scrolling **time-synced lyrics** on the right.
+- **3-Tier Lyrics Engine:** OpenSubsonic `getLyricsBySongId` → classic `getLyrics` (with LRC timestamp parsing) → public **LRCLIB** fallback with in-memory caching.
+- Click any synced lyric line to seek directly to that timestamp; press `F11` for native OS fullscreen and `Esc` to exit.
 
-### Kütüphane, Entegrasyonlar & Sistem Desteği
-- **Güvenli Kimlik Saklama:** `keyring` ile sunucu bilgileri işletim sistemi kasasında (Windows Credential Manager / macOS Keychain / Linux Secret Service) saklanır; Subsonic MD5(`password + salt`) token kimlik doğrulaması kullanılır.
-- **Tam Kütüphane & Sıralama:** Sayfalamalı tüm albümler, sanatçılar ve şarkılar; `Şarkılar` ekranında varsayılan **Son Eklenenler (Yeni → Eski)** sıralaması ve `F5` / `Ctrl+R` ile şarkıyı kesmeden sunucudan yenileme.
-- **Son Çalınan Şarkıyı Hatırlama:** Uygulama her açıldığında **Ana Sayfa** ile ve son çalınan şarkı/kuyruk hazır olarak açılır.
-- **Discord Rich Presence:** `Listening` aktivite tipi, canlı şarkı ilerleme çubuğu ve gizlilik odaklı (sunucu token'ı sızdırmadan) albüm kapağı gösterimi.
-- **Sistem Tepsisi & Global Medya Tuşları:** Kapatıldığında sistem tepsisine küçülür; `MediaPlayPause`, `MediaTrackNext`, `MediaTrackPrevious` tuşlarıyla arka planda kontrol edilir.
-- **Demo Modu:** Navidrome sunucusu olmadan da tüm tasarımı ve oynatıcıyı anında deneyimleme imkânı.
+### Full Library, Integrations & Desktop Polish
+- **Secure Credential Storage:** Stores server credentials in the OS vault via `keyring` (Windows Credential Manager, macOS Keychain, Linux Secret Service) and authenticates using Subsonic MD5(`password + salt`) tokens.
+- **Full Paginated Library & Sorting:** Loads all albums, artists, and songs via paginated OpenSubsonic endpoints; `Songs` defaults to **Recently Added (Newest First)** with instant `F5` / `Ctrl+R` refresh without interrupting playback.
+- **Session Persistence:** Opens directly to **Home** with your last played song, queue, volume, shuffle, and repeat state restored per server.
+- **Discord Rich Presence:** Native `Listening` activity with live song progress bar and privacy-safe public cover artwork (no private Navidrome URLs or tokens are ever sent to Discord).
+- **System Tray & Global Media Keys:** Minimizes to the system tray on close and supports `MediaPlayPause`, `MediaTrackNext`, and `MediaTrackPrevious` globally.
+- **Built-in Demo Mode:** Try the full Liquid Glass interface and player immediately without connecting to a server.
 
 ---
 
-## Teknoloji Yığını
+## Tech Stack
 
-| Katman | Teknolojiler |
+| Layer | Technologies |
 | --- | --- |
-| **Masaüstü Çekirdeği** | Tauri v2 (`tray-icon`, `tauri-plugin-global-shortcut`) |
-| **Backend & Ses** | Rust, `rodio` 0.20 (`symphonia-all`), `reqwest`, `keyring`, `discord-rich-presence`, `tokio` |
+| **Desktop Shell** | Tauri v2 (`tray-icon`, `tauri-plugin-global-shortcut`) |
+| **Backend & Audio** | Rust, `rodio` 0.20 (`symphonia-all`), `reqwest`, `keyring`, `discord-rich-presence`, `tokio` |
 | **Frontend** | React 18, TypeScript, Vite 6, Tailwind CSS 3, `lucide-react` |
 
 ---
 
-## Kurulum & Geliştirme
+## Getting Started
 
-### Gereksinimler
+### Prerequisites
 - [Node.js](https://nodejs.org/) (v18+)
 - [Rust & Cargo](https://rustup.rs/) (stable)
-- İşletim sistemine özel [Tauri v2 ön gereksinimleri](https://v2.tauri.app/start/prerequisites/)
+- Platform-specific [Tauri v2 prerequisites](https://v2.tauri.app/start/prerequisites/)
 
-### Geliştirme Modunda Çalıştırma
+### Development
 ```bash
-git clone https://github.com/<kullanici-adin>/liquidsonic.git
+git clone https://github.com/<your-username>/liquidsonic.git
 cd liquidsonic
 npm install
 npm run tauri dev
 ```
 
-### Üretim Derlemesi (Windows NSIS Kurulum Paketi)
+### Production Build (Windows NSIS Installer)
 ```bash
 npm run tauri build -- --bundles nsis
 ```
-Derlenen kurulum dosyası `src-tauri/target/release/bundle/nsis/` altında, taşınabilir `.exe` ise `src-tauri/target/release/liquidsonic.exe` yolunda oluşturulur.
+The installer is generated under `src-tauri/target/release/bundle/nsis/` and the standalone binary at `src-tauri/target/release/liquidsonic.exe`.
 
 ---
 
-## Discord Rich Presence Kurulumu
+## Discord Rich Presence Setup
 
-1. [Discord Developer Portal](https://discord.com/developers/applications) üzerinden **New Application** oluşturun (ör. `LiquidSonic`).
-2. **General Information** sekmesindeki **Application ID** değerini kopyalayın.
-3. Uygulamada üst çubuktaki **Discord** butonuna tıklayın → **Rich Presence Etkinleştir** anahtarını açın → **Application ID**'yi yapıştırıp kaydedin.
+1. Open the [Discord Developer Portal](https://discord.com/developers/applications) and create a **New Application** (e.g. `LiquidSonic`).
+2. Copy the **Application ID** from the **General Information** page.
+3. Click the **Discord** pill in the top bar → enable **Rich Presence** → paste your **Application ID** and save.
 
 ---
 
-## Klavye Kısayolları
+## Keyboard Shortcuts
 
-| Kısayol | İşlev |
+| Shortcut | Action |
 | --- | --- |
-| `F5` / `Ctrl+R` | Çalan şarkıyı kesmeden kütüphaneyi ve kapakları sunucudan yeniler |
-| `F11` | Tam ekran oynatıcıda gerçek tam ekran modunu açar/kapatır |
-| `Esc` | Tam ekran oynatıcıdan çıkar |
-| Medya Tuşları | Arka planda Oynat/Duraklat, Sonraki ve Önceki şarkı kontrolü |
+| `F5` / `Ctrl+R` | Refresh playlists, albums, songs & cover art from the server without stopping playback |
+| `F11` | Toggle native OS fullscreen inside the Fullscreen Player |
+| `Esc` | Exit the Fullscreen Player |
+| Media Keys | Global Play/Pause, Next Track, and Previous Track control |
 
 ---
 
-## Proje Yapısı
+## Project Structure
 
 ```text
 liquidsonic/
 ├── src/
 │   ├── components/
-│   │   ├── Titlebar.tsx          # Özel şeffaf başlık çubuğu & yenile/durum hapları
-│   │   ├── Sidebar.tsx           # Liquid Glass sol kenar çubuğu, arama & sabitlenenler
-│   │   ├── PlaylistHero.tsx      # Albüm / çalma listesi üst görünümü
-│   │   ├── TrackTable.tsx        # Şarkı tablosu, ekolayzır & eklenme tarihi
-│   │   ├── FloatingPlayer.tsx    # Yüzen Liquid Glass alt oynatıcı kapsülü
-│   │   ├── FullscreenPlayer.tsx  # Tam ekran oynatıcı & senkronize şarkı sözleri
-│   │   ├── QueueLyricsDrawer.tsx # Sağdan açılan kuyruk ve şarkı sözleri çekmecesi
-│   │   └── LoginModal.tsx        # Navidrome bağlantısı & Discord RPC ayarları
-│   ├── services/api.ts           # Tauri IPC köprüsü
-│   ├── utils/colorExtractor.ts   # Kapak görselinden dinamik ambiyans renk çıkarımı
-│   ├── data/mockData.ts          # Sunucusuz Demo Modu verileri
-│   └── App.tsx                   # Ana uygulama durumu ve görünümler
+│   │   ├── Titlebar.tsx          # Custom translucent titlebar, status & refresh pills
+│   │   ├── Sidebar.tsx           # Liquid Glass sidebar, search & pinned playlists
+│   │   ├── PlaylistHero.tsx      # Playlist / album hero header & glass pill actions
+│   │   ├── TrackTable.tsx        # Track list table, live equalizer & added-date column
+│   │   ├── FloatingPlayer.tsx    # Full-pill floating Liquid Glass player bar
+│   │   ├── FullscreenPlayer.tsx  # Fullscreen Now Playing & synced lyrics stage
+│   │   ├── QueueLyricsDrawer.tsx # Slide-over queue & lyrics drawer
+│   │   └── LoginModal.tsx        # Server connection & Discord RPC settings modal
+│   ├── services/api.ts           # Tauri IPC bridge
+│   ├── utils/colorExtractor.ts   # Offscreen canvas dominant ambient color extractor
+│   ├── data/mockData.ts          # Built-in Demo Mode catalog
+│   └── App.tsx                   # Application state & library views
 └── src-tauri/
     ├── src/
-    │   ├── audio/                # AudioBackend trait & rodio/symphonia aşamalı motor
-    │   ├── auth.rs               # Keyring & Subsonic MD5 salt/token kimlik doğrulama
-    │   ├── subsonic.rs           # OpenSubsonic REST istemcisi & LRCLIB söz motoru
-    │   ├── discord.rs            # Discord Rich Presence IPC yöneticisi
-    │   ├── commands.rs           # Tauri v2 komutları
-    │   └── lib.rs                # Uygulama kurulumu, sistem tepsisi & kısayollar
+    │   ├── audio/                # AudioBackend trait & progressive rodio/symphonia engine
+    │   ├── auth.rs               # OS keyring storage & Subsonic MD5 salt/token auth
+    │   ├── subsonic.rs           # OpenSubsonic REST client & LRCLIB lyrics engine
+    │   ├── discord.rs            # Discord Rich Presence IPC manager
+    │   ├── commands.rs           # Tauri v2 command handlers
+    │   └── lib.rs                # App bootstrap, system tray & global shortcuts
     └── tauri.conf.json
 ```
 
 ---
 
-## Lisans
+## License
 
-Bu proje [MIT Lisansı](LICENSE) altında lisanslanmıştır.
+Licensed under the [MIT License](LICENSE).
