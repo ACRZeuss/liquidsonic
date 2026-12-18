@@ -1,4 +1,5 @@
 import { ListMusic, MessageSquareQuote, Music2, Trash2, X } from "lucide-react";
+import { useI18n } from "../i18n/I18nContext";
 import type { Track } from "../types/music";
 import { formatTime } from "../utils/format";
 
@@ -27,6 +28,8 @@ export function QueueLyricsDrawer({
   onPlayFromQueue,
   onRemoveFromQueue,
 }: QueueLyricsDrawerProps) {
+  const { t } = useI18n();
+
   if (!mode) return null;
 
   const resolveCover = (coverArt?: string | null) => {
@@ -42,17 +45,18 @@ export function QueueLyricsDrawer({
           {mode === "queue" ? (
             <>
               <ListMusic className="h-4 w-4 text-violet-300" />
-              <span>Çalma Kuyruğu ({queue.length})</span>
+              <span>{t("drawer.queueTitle", { count: queue.length })}</span>
             </>
           ) : (
             <>
               <MessageSquareQuote className="h-4 w-4 text-violet-300" />
-              <span>Şarkı Sözleri</span>
+              <span>{t("drawer.lyricsTitle")}</span>
             </>
           )}
         </div>
         <button
           onClick={onClose}
+          aria-label={t("common.close")}
           className="flex h-7 w-7 items-center justify-center rounded-lg text-white/60 hover:bg-white/12 hover:text-white transition"
         >
           <X className="h-4 w-4" />
@@ -64,7 +68,7 @@ export function QueueLyricsDrawer({
           {queue.length === 0 ? (
             <div className="flex flex-1 flex-col items-center justify-center text-center px-4">
               <Music2 className="mb-2 h-8 w-8 text-white/30" />
-              <p className="text-xs text-white/55">Kuyruk şu anda boş.</p>
+              <p className="text-xs text-white/55">{t("drawer.queueEmpty")}</p>
             </div>
           ) : (
             queue.map((track, idx) => {
@@ -102,7 +106,7 @@ export function QueueLyricsDrawer({
                       onRemoveFromQueue(idx);
                     }}
                     className="opacity-0 group-hover:opacity-100 flex h-6 w-6 items-center justify-center rounded-md text-white/50 hover:bg-rose-500/30 hover:text-rose-200 transition"
-                    title="Kuyruktan çıkar"
+                    title={t("drawer.removeFromQueue")}
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
@@ -120,19 +124,19 @@ export function QueueLyricsDrawer({
                 <div className="text-xs text-white/55">{currentTrack.artist}</div>
               </div>
               {loadingLyrics ? (
-                <p className="text-xs text-white/55 animate-pulse">Şarkı sözleri yükleniyor...</p>
+                <p className="text-xs text-white/55 animate-pulse">{t("player.loadingLyrics")}</p>
               ) : lyrics ? (
                 <p className="whitespace-pre-line text-[13.5px] leading-7 text-white/85 font-medium">
                   {lyrics}
                 </p>
               ) : (
                 <p className="text-xs text-white/50 leading-relaxed">
-                  Bu parça için şarkı sözü bulunamadı.
+                  {t("player.lyricsNotFoundHint")}
                 </p>
               )}
             </>
           ) : (
-            <p className="text-xs text-white/50">Sözleri görmek için bir parça oynatın.</p>
+            <p className="text-xs text-white/50">{t("drawer.playForLyrics")}</p>
           )}
         </div>
       )}

@@ -28,6 +28,7 @@ An ultra-lightweight **Navidrome / OpenSubsonic** desktop music client built wit
 - **Discord Rich Presence:** Native `Listening` activity with live song progress bar and privacy-safe public cover artwork (no private Navidrome URLs or tokens are ever sent to Discord).
 - **System Tray & Global Media Keys:** Minimizes to the system tray on close and supports `MediaPlayPause`, `MediaTrackNext`, and `MediaTrackPrevious` globally.
 - **Built-in Demo Mode:** Try the full Liquid Glass interface and player immediately without connecting to a server.
+- **Multi-Language Localization (EN / TR):** Instant runtime switching between **English** and **Türkçe** via the titlebar or Settings modal, with OS language auto-detection and `localStorage` persistence.
 
 ---
 

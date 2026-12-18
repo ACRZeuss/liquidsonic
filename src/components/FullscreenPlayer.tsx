@@ -21,6 +21,7 @@ import {
   VolumeX,
   X,
 } from "lucide-react";
+import { useI18n } from "../i18n/I18nContext";
 import { isTauriRuntime } from "../services/api";
 import type { RepeatMode, StructuredLyrics, Track } from "../types/music";
 import { formatAudioBadge, formatTime } from "../utils/format";
@@ -70,6 +71,7 @@ export function FullscreenPlayer({
   onToggleShuffle,
   onCycleRepeat,
 }: FullscreenPlayerProps) {
+  const { t } = useI18n();
   const [osFullscreen, setOsFullscreen] = useState(false);
   const [showLyricsPane, setShowLyricsPane] = useState(true);
   const [prevVolume, setPrevVolume] = useState(0.85);
@@ -79,7 +81,6 @@ export function FullscreenPlayer({
   const progressPercent = safeDuration > 0 ? Math.min(100, (positionSecs / safeDuration) * 100) : 0;
   const badge = formatAudioBadge(currentTrack?.suffix, currentTrack?.bitRate);
 
-  // Sync OS fullscreen state & handle Esc / F11 while Fullscreen Player is open
   useEffect(() => {
     if (!isOpen) return;
 
@@ -116,10 +117,9 @@ export function FullscreenPlayer({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [isOpen, onClose]);
 
-  // Compute active synced lyric index from current playback position (ms)
   const activeLyricIndex = useMemo(() => {
     if (!structuredLyrics?.synced || structuredLyrics.lines.length === 0) return -1;
-    const posMs = positionSecs * 1000 + 250; // slight 250ms lead feels natural
+    const posMs = positionSecs * 1000 + 250;
     let active = -1;
     for (let i = 0; i < structuredLyrics.lines.length; i++) {
       const start = structuredLyrics.lines[i].startMs;
@@ -132,7 +132,6 @@ export function FullscreenPlayer({
     return active;
   }, [structuredLyrics, positionSecs]);
 
-  // Auto-scroll active lyric line smoothly to center
   useEffect(() => {
     if (!isOpen || !showLyricsPane) return;
     if (activeLineRef.current) {
@@ -214,25 +213,23 @@ export function FullscreenPlayer({
         />
       </div>
 
-      {/* Minimal Floating Top Bar (matches reference screenshot) */}
+      {/* Minimal Floating Top Bar */}
       <div
         data-tauri-drag-region
         className="relative z-20 flex h-12 shrink-0 items-center justify-between px-3 pt-1.5"
       >
-        {/* Top-left collapse pill */}
         <button
           onClick={handleClose}
-          title="Tam ekrandan çık (Esc)"
+          title={t("player.exitFullscreen")}
           className="flex h-8 w-8 items-center justify-center rounded-xl border border-white/10 bg-black/25 text-white/75 backdrop-blur-xl hover:bg-white/15 hover:text-white transition"
         >
           <ChevronDown className="h-4 w-4" />
         </button>
 
-        {/* Top-right floating glass control pill */}
         <div className="flex items-center gap-0.5 rounded-xl border border-white/10 bg-black/25 p-1 backdrop-blur-xl">
           <button
             onClick={() => setShowLyricsPane((v) => !v)}
-            title={showLyricsPane ? "Sözleri gizle" : "Sözleri göster"}
+            title={showLyricsPane ? t("player.hideLyrics") : t("player.showLyrics")}
             className={`flex h-7 w-7 items-center justify-center rounded-lg transition ${
               showLyricsPane
                 ? "bg-white/15 text-white"
@@ -244,7 +241,7 @@ export function FullscreenPlayer({
 
           <button
             onClick={handleToggleOsFullscreen}
-            title={osFullscreen ? "Pencere moduna dön (F11)" : "Tam ekran yap (F11)"}
+            title={osFullscreen ? t("player.exitOsFullscreen") : t("player.enterOsFullscreen")}
             className="flex h-7 w-7 items-center justify-center rounded-lg text-white/65 hover:bg-white/12 hover:text-white transition"
           >
             {osFullscreen ? (
@@ -258,21 +255,21 @@ export function FullscreenPlayer({
 
           <button
             onClick={handleMinimize}
-            aria-label="Küçült"
+            aria-label={t("common.minimize")}
             className="flex h-7 w-7 items-center justify-center rounded-lg text-white/65 hover:bg-white/12 hover:text-white transition"
           >
             <Minus className="h-3.5 w-3.5" />
           </button>
           <button
             onClick={handleToggleMaximize}
-            aria-label="Büyüt"
+            aria-label={t("common.maximize")}
             className="flex h-7 w-7 items-center justify-center rounded-lg text-white/65 hover:bg-white/12 hover:text-white transition"
           >
             <Square className="h-3 w-3" />
           </button>
           <button
             onClick={handleWindowClose}
-            aria-label="Kapat"
+            aria-label={t("common.close")}
             className="flex h-7 w-7 items-center justify-center rounded-lg text-white/65 hover:bg-rose-500/80 hover:text-white transition"
           >
             <X className="h-3.5 w-3.5" />
@@ -294,7 +291,6 @@ export function FullscreenPlayer({
             }`}
           >
             <div className="w-full max-w-[360px]">
-              {/* Big Rounded Artwork */}
               <div
                 className={`relative aspect-square w-full overflow-hidden rounded-2xl border border-white/15 bg-white/10 shadow-[0_32px_70px_-14px_rgba(0,0,0,0.75)] transition-transform duration-700 ${
                   isPlaying ? "scale-100" : "scale-[0.95] opacity-90"
@@ -303,7 +299,7 @@ export function FullscreenPlayer({
                 {resolvedCover ? (
                   <img
                     src={resolvedCover}
-                    alt={currentTrack?.title ?? "Albüm Kapağı"}
+                    alt={currentTrack?.title ?? t("player.coverAlt")}
                     className="h-full w-full object-cover"
                   />
                 ) : (
@@ -313,11 +309,10 @@ export function FullscreenPlayer({
                 )}
               </div>
 
-              {/* Track Title & Artist (left aligned directly under artwork like reference) */}
               <div className="mt-6 flex flex-col gap-1">
                 <div className="flex items-center gap-2">
                   <h1 className="truncate text-2xl font-bold tracking-tight text-white drop-shadow-[0_2px_12px_rgba(0,0,0,0.35)]">
-                    {currentTrack ? currentTrack.title : "Şarkı Seçilmedi"}
+                    {currentTrack ? currentTrack.title : t("player.noTrackSelected")}
                   </h1>
                   {badge && (
                     <span className="shrink-0 rounded-md border border-white/20 bg-white/12 px-1.5 py-0.5 text-[10px] font-bold tracking-wider text-white/85">
@@ -349,7 +344,7 @@ export function FullscreenPlayer({
                     onChange={(e) => onSeek(Number(e.target.value))}
                     disabled={!currentTrack}
                     className="liquid-slider relative z-10 w-full"
-                    aria-label="Şarkı ilerleme çubuğu"
+                    aria-label={t("player.progressLabel")}
                   />
                 </div>
                 <div className="flex items-center justify-between text-[11px] font-medium tabular-nums text-white/45">
@@ -362,7 +357,7 @@ export function FullscreenPlayer({
               <div className="mt-3 flex items-center justify-between">
                 <button
                   onClick={onToggleShuffle}
-                  title="Karıştır"
+                  title={t("player.shuffle")}
                   className={`flex h-9 w-9 items-center justify-center rounded-full transition ${
                     isShuffled
                       ? "bg-white/18 text-white"
@@ -375,7 +370,7 @@ export function FullscreenPlayer({
                 <div className="flex items-center gap-3">
                   <button
                     onClick={onPrevious}
-                    title="Önceki"
+                    title={t("player.previous")}
                     className="flex h-10 w-10 items-center justify-center rounded-full text-white/80 hover:bg-white/12 hover:text-white active:scale-90 transition"
                   >
                     <SkipBack className="h-5 w-5 fill-current" />
@@ -383,7 +378,7 @@ export function FullscreenPlayer({
 
                   <button
                     onClick={onTogglePlay}
-                    title={isPlaying ? "Duraklat" : "Oynat"}
+                    title={isPlaying ? t("player.pause") : t("player.play")}
                     className="flex h-12 w-12 items-center justify-center rounded-full bg-white/15 border border-white/20 text-white backdrop-blur-md hover:bg-white/25 active:scale-95 transition"
                   >
                     {isLoading ? (
@@ -397,7 +392,7 @@ export function FullscreenPlayer({
 
                   <button
                     onClick={onNext}
-                    title="Sonraki"
+                    title={t("player.next")}
                     className="flex h-10 w-10 items-center justify-center rounded-full text-white/80 hover:bg-white/12 hover:text-white active:scale-90 transition"
                   >
                     <SkipForward className="h-5 w-5 fill-current" />
@@ -406,7 +401,7 @@ export function FullscreenPlayer({
 
                 <button
                   onClick={onCycleRepeat}
-                  title={`Tekrarla: ${repeatMode}`}
+                  title={t("player.repeat", { mode: repeatMode })}
                   className={`flex h-9 w-9 items-center justify-center rounded-full transition ${
                     repeatMode !== "off"
                       ? "bg-white/18 text-white"
@@ -426,7 +421,7 @@ export function FullscreenPlayer({
                 <button
                   onClick={handleToggleMute}
                   className="text-white/70 hover:text-white transition"
-                  title={volume === 0 ? "Sesi aç" : "Sessize al"}
+                  title={volume === 0 ? t("player.unmute") : t("player.mute")}
                 >
                   {volume === 0 ? (
                     <VolumeX className="h-4 w-4" />
@@ -449,7 +444,7 @@ export function FullscreenPlayer({
                     value={volume}
                     onChange={(e) => onVolumeChange(Number(e.target.value))}
                     className="liquid-slider relative z-10 w-full"
-                    aria-label="Ses seviyesi"
+                    aria-label={t("player.volumeLabel")}
                   />
                 </div>
               </div>
@@ -462,12 +457,11 @@ export function FullscreenPlayer({
               {loadingLyrics ? (
                 <div className="flex items-center gap-3 text-white/45">
                   <Loader2 className="h-5 w-5 animate-spin" />
-                  <span className="text-lg font-semibold">Şarkı sözleri yükleniyor...</span>
+                  <span className="text-lg font-semibold">{t("player.loadingLyrics")}</span>
                 </div>
               ) : lines.length > 0 ? (
                 <div className="lyrics-fade-mask no-scrollbar h-[78vh] overflow-y-auto px-4 py-[32vh]">
                   <div className="flex flex-col gap-7">
-                    {/* Glowing music note indicator before first lyric timestamp */}
                     {isBeforeFirstLine && (
                       <div className="flex items-center gap-2 text-white drop-shadow-[0_0_18px_rgba(255,255,255,0.65)] animate-pulse">
                         <Music className="h-8 w-8" />
@@ -526,11 +520,9 @@ export function FullscreenPlayer({
                 <div className="flex flex-col items-start gap-3 px-4 text-white/35">
                   <Music className="h-10 w-10 opacity-75" />
                   <p className="text-2xl font-bold tracking-tight text-white/40">
-                    Şarkı sözü bulunamadı
+                    {t("player.lyricsNotFound")}
                   </p>
-                  <p className="text-xs text-white/35">
-                    Enstrümantal parça olabilir veya Navidrome / LRCLIB kaydı henüz yok.
-                  </p>
+                  <p className="text-xs text-white/35">{t("player.lyricsNotFoundHint")}</p>
                 </div>
               )}
             </div>

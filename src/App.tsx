@@ -17,6 +17,7 @@ import {
   MOCK_PLAYLISTS,
   MOCK_TRACKS,
 } from "./data/mockData";
+import { useI18n } from "./i18n/I18nContext";
 import { api, isTauriRuntime } from "./services/api";
 import type {
   AlbumDetail,
@@ -122,12 +123,13 @@ function loadSavedDiscordSettings(): DiscordSettings {
 const INITIAL_DEMO_CONNECTION: ConnectionState = {
   mode: "demo",
   serverUrl: "demo://liquidsonic",
-  username: "Demo Dinleyici",
-  serverType: "Demo Modu",
+  username: "Demo Listener",
+  serverType: "Demo Mode",
   serverVersion: "1.16.1",
 };
 
 export default function App() {
+  const { locale, t } = useI18n();
   const [connection, setConnection] = useState<ConnectionState>(INITIAL_DEMO_CONNECTION);
   const [showLoginModal, setShowLoginModal] = useState(true);
   const [loginModalTab, setLoginModalTab] = useState<"server" | "discord">("server");
@@ -288,18 +290,18 @@ export default function App() {
         list.sort((a, b) => (b.created ?? "").localeCompare(a.created ?? ""));
         break;
       case "title":
-        list.sort((a, b) => a.title.localeCompare(b.title, "tr"));
+        list.sort((a, b) => a.title.localeCompare(b.title, locale));
         break;
       case "artist":
         list.sort(
           (a, b) =>
-            a.artist.localeCompare(b.artist, "tr") || a.title.localeCompare(b.title, "tr")
+            a.artist.localeCompare(b.artist, locale) || a.title.localeCompare(b.title, locale)
         );
         break;
       case "album":
         list.sort(
           (a, b) =>
-            a.album.localeCompare(b.album, "tr") ||
+            a.album.localeCompare(b.album, locale) ||
             (a.trackNumber ?? 0) - (b.trackNumber ?? 0)
         );
         break;
@@ -308,7 +310,7 @@ export default function App() {
         break;
     }
     return list;
-  }, [allSongs, songSort]);
+  }, [allSongs, songSort, locale]);
 
   const sortedAlbums = useMemo(() => {
     const list = [...albums];
@@ -317,19 +319,20 @@ export default function App() {
         list.sort((a, b) => (b.created ?? "").localeCompare(a.created ?? ""));
         break;
       case "name":
-        list.sort((a, b) => a.name.localeCompare(b.name, "tr"));
+        list.sort((a, b) => a.name.localeCompare(b.name, locale));
         break;
       case "artist":
         list.sort(
-          (a, b) => a.artist.localeCompare(b.artist, "tr") || a.name.localeCompare(b.name, "tr")
+          (a, b) =>
+            a.artist.localeCompare(b.artist, locale) || a.name.localeCompare(b.name, locale)
         );
         break;
       case "year":
-        list.sort((a, b) => (b.year ?? 0) - (a.year ?? 0) || a.name.localeCompare(b.name, "tr"));
+        list.sort((a, b) => (b.year ?? 0) - (a.year ?? 0) || a.name.localeCompare(b.name, locale));
         break;
     }
     return list;
-  }, [albums, albumSort]);
+  }, [albums, albumSort, locale]);
 
   // Prefetch cover art with priority for current track & visible view so audio streaming isn't starved
   useEffect(() => {
@@ -482,9 +485,11 @@ export default function App() {
           kind: "playlist",
           id: detail.playlist.id,
           title: detail.playlist.name,
-          subtitle: detail.playlist.owner ? `${detail.playlist.owner} • Subsonic` : "Çalma Listesi",
-          meta: `${detail.tracks.length} şarkı • ${formatTotalDuration(detail.playlist.duration)}`,
-          description: detail.playlist.comment ?? "Navidrome çalma listenizden kayıpsız akış.",
+          subtitle: detail.playlist.owner
+            ? `${detail.playlist.owner} • Subsonic`
+            : t("common.playlist"),
+          meta: `${t("sidebar.songCount", { count: detail.tracks.length })} • ${formatTotalDuration(detail.playlist.duration, locale)}`,
+          description: detail.playlist.comment ?? t("hero.playlistDescFallback"),
           coverArt: detail.playlist.coverArt ?? detail.tracks[0]?.coverArt,
           tracks: detail.tracks,
         });
@@ -503,8 +508,8 @@ export default function App() {
           id: detail.album.id,
           title: detail.album.name,
           subtitle: `${detail.album.artist}${detail.album.genre ? ` • ${detail.album.genre}` : ""}`,
-          meta: `${detail.tracks.length} şarkı • ${formatTotalDuration(detail.album.duration)}${detail.album.year ? ` • ${detail.album.year}` : ""}`,
-          description: "Kütüphanenizden son eklenen albüm.",
+          meta: `${t("sidebar.songCount", { count: detail.tracks.length })} • ${formatTotalDuration(detail.album.duration, locale)}${detail.album.year ? ` • ${detail.album.year}` : ""}`,
+          description: t("hero.recentAddedAlbumDesc"),
           coverArt: detail.album.coverArt,
           tracks: detail.tracks,
         });
@@ -520,9 +525,9 @@ export default function App() {
       playbackHydratedRef.current = true;
     } catch (err) {
       playbackHydratedRef.current = true;
-      setAudioError(`Kütüphane yüklenemedi: ${String(err)}`);
+      setAudioError(t("error.libraryLoad", { error: String(err) }));
     }
-  }, []);
+  }, [locale, t]);
 
   // Attempt keyring session auto-restore & Discord RPC initialization on mount
   useEffect(() => {
@@ -912,9 +917,11 @@ export default function App() {
           kind: "playlist",
           id: detail.playlist.id,
           title: detail.playlist.name,
-          subtitle: detail.playlist.owner ? `${detail.playlist.owner} • Çalma Listesi` : "Çalma Listesi",
-          meta: `${detail.tracks.length} şarkı • ${formatTotalDuration(detail.playlist.duration)}`,
-          description: detail.playlist.comment ?? "Navidrome çalma listeniz.",
+          subtitle: detail.playlist.owner
+            ? `${detail.playlist.owner} • ${t("common.playlist")}`
+            : t("common.playlist"),
+          meta: `${t("sidebar.songCount", { count: detail.tracks.length })} • ${formatTotalDuration(detail.playlist.duration, locale)}`,
+          description: detail.playlist.comment ?? t("hero.playlistDescFallback"),
           coverArt: detail.playlist.coverArt ?? detail.tracks[0]?.coverArt,
           tracks: detail.tracks,
         });
@@ -928,7 +935,7 @@ export default function App() {
         id: detail.playlist.id,
         title: detail.playlist.name,
         subtitle: detail.playlist.genre ?? detail.playlist.owner ?? "LiquidSonic",
-        meta: `${detail.tracks.length} şarkı • ${formatTotalDuration(detail.playlist.duration)} • ${detail.playlist.changed ?? "Güncel"}`,
+        meta: `${t("sidebar.songCount", { count: detail.tracks.length })} • ${formatTotalDuration(detail.playlist.duration, locale)}`,
         description: detail.playlist.comment ?? "",
         coverArt: detail.playlist.coverArt,
         tracks: detail.tracks,
@@ -947,8 +954,8 @@ export default function App() {
           id: detail.album.id,
           title: detail.album.name,
           subtitle: `${detail.album.artist}${detail.album.genre ? ` • ${detail.album.genre}` : ""}`,
-          meta: `${detail.tracks.length} şarkı • ${formatTotalDuration(detail.album.duration)}${detail.album.year ? ` • ${detail.album.year}` : ""}`,
-          description: `${detail.album.artist} sanatçısının kayıpsız albüm sürümü.`,
+          meta: `${t("sidebar.songCount", { count: detail.tracks.length })} • ${formatTotalDuration(detail.album.duration, locale)}${detail.album.year ? ` • ${detail.album.year}` : ""}`,
+          description: t("hero.albumDescFallback", { artist: detail.album.artist }),
           coverArt: detail.album.coverArt,
           tracks: detail.tracks,
         });
@@ -956,14 +963,14 @@ export default function App() {
         setAudioError(String(err));
       }
     } else {
-      const albumTracks = MOCK_TRACKS.filter((t) => t.albumId === album.id);
+      const albumTracks = MOCK_TRACKS.filter((tItem) => tItem.albumId === album.id);
       setActiveCollection({
         kind: "album",
         id: album.id,
         title: album.name,
         subtitle: `${album.artist}${album.genre ? ` • ${album.genre}` : ""}`,
-        meta: `${albumTracks.length} şarkı • ${formatTotalDuration(album.duration)}${album.year ? ` • ${album.year}` : ""}`,
-        description: `${album.artist} — yüksek kaliteli FLAC/ALAC stüdyo kaydı.`,
+        meta: `${t("sidebar.songCount", { count: albumTracks.length })} • ${formatTotalDuration(album.duration, locale)}${album.year ? ` • ${album.year}` : ""}`,
+        description: t("hero.albumDescFallback", { artist: album.artist }),
         coverArt: album.coverArt,
         tracks: albumTracks.length > 0 ? albumTracks : MOCK_TRACKS.slice(0, 4),
       });
@@ -997,7 +1004,7 @@ export default function App() {
     remember: boolean
   ) => {
     if (!isTauriRuntime()) {
-      throw new Error("Sunucu bağlantısı masaüstü (Tauri) ortamında çalışır. Demo Modunu deneyebilirsiniz.");
+      throw new Error(t("modal.desktopOnlyError"));
     }
     const ping = await api.connectServer(serverUrl, username, password, remember);
     setConnection({
@@ -1047,7 +1054,7 @@ export default function App() {
 
     try {
       if (connection.mode !== "connected" || !isTauriRuntime()) {
-        showToast("Demo kütüphanesi güncel");
+        showToast(t("toast.demoUpToDate"));
         return;
       }
 
@@ -1107,9 +1114,11 @@ export default function App() {
             kind: "playlist",
             id: detail.playlist.id,
             title: detail.playlist.name,
-            subtitle: detail.playlist.owner ? `${detail.playlist.owner} • Çalma Listesi` : "Çalma Listesi",
-            meta: `${detail.tracks.length} şarkı • ${formatTotalDuration(detail.playlist.duration)}`,
-            description: detail.playlist.comment ?? "Navidrome çalma listeniz.",
+            subtitle: detail.playlist.owner
+              ? `${detail.playlist.owner} • ${t("common.playlist")}`
+              : t("common.playlist"),
+            meta: `${t("sidebar.songCount", { count: detail.tracks.length })} • ${formatTotalDuration(detail.playlist.duration, locale)}`,
+            description: detail.playlist.comment ?? t("hero.playlistDescFallback"),
             coverArt: detail.playlist.coverArt ?? detail.tracks[0]?.coverArt,
             tracks: detail.tracks,
           });
@@ -1121,8 +1130,8 @@ export default function App() {
           id: detail.album.id,
           title: detail.album.name,
           subtitle: `${detail.album.artist}${detail.album.genre ? ` • ${detail.album.genre}` : ""}`,
-          meta: `${detail.tracks.length} şarkı • ${formatTotalDuration(detail.album.duration)}${detail.album.year ? ` • ${detail.album.year}` : ""}`,
-          description: `${detail.album.artist} sanatçısının kayıpsız albüm sürümü.`,
+          meta: `${t("sidebar.songCount", { count: detail.tracks.length })} • ${formatTotalDuration(detail.album.duration, locale)}${detail.album.year ? ` • ${detail.album.year}` : ""}`,
+          description: t("hero.albumDescFallback", { artist: detail.album.artist }),
           coverArt: detail.album.coverArt,
           tracks: detail.tracks,
         });
@@ -1132,14 +1141,17 @@ export default function App() {
       }
 
       showToast(
-        `Yenilendi • ${effectiveAlbums.length} albüm, ${fullSongs.length || allSongs.length} şarkı`
+        t("toast.refreshed", {
+          albums: effectiveAlbums.length,
+          songs: fullSongs.length || allSongs.length,
+        })
       );
     } catch (err) {
-      setAudioError(`Yenileme başarısız: ${String(err)}`);
+      setAudioError(t("error.refreshFailed", { error: String(err) }));
     } finally {
       setIsRefreshing(false);
     }
-  }, [isRefreshing, connection.mode, activeNav, activeCollection, searchQuery, showToast]);
+  }, [isRefreshing, connection.mode, activeNav, activeCollection, searchQuery, showToast, allSongs.length, locale, t]);
 
   // Intercept F5 / Ctrl+R to refresh Navidrome library instead of reloading the whole WebView
   useEffect(() => {
@@ -1231,7 +1243,9 @@ export default function App() {
     <div className="flex flex-col gap-5">
       <div className="flex items-center justify-between">
         <h2 className="text-2xl font-bold tracking-tight text-white">{title}</h2>
-        <span className="text-xs text-white/50">{items.length} albüm</span>
+        <span className="text-xs text-white/50">
+          {t("sidebar.albumCount", { count: items.length })}
+        </span>
       </div>
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
         {items.map((album) => {
@@ -1328,7 +1342,7 @@ export default function App() {
                 onClick={() => setAudioError(null)}
                 className="ml-3 rounded-md bg-white/10 px-2 py-0.5 text-[11px] hover:bg-white/20"
               >
-                Kapat
+                {t("common.close")}
               </button>
             </div>
           )}
@@ -1367,33 +1381,38 @@ export default function App() {
                   <div>
                     <div className="mb-1 inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-medium text-violet-200">
                       <Sparkles className="h-3 w-3" />
-                      <span>Kayıpsız Akış Hazır</span>
+                      <span>{t("home.badge")}</span>
                     </div>
-                    <h2 className="text-2xl font-bold tracking-tight">Hoş geldin, {connection.username}</h2>
-                    <p className="mt-1 text-xs text-white/65">
-                      Kapak rengine duyarlı Liquid Glass arayüzü ve Rust FLAC/ALAC ses motoruyla dinlemeye başla.
-                    </p>
+                    <h2 className="text-2xl font-bold tracking-tight">
+                      {t("home.welcome", {
+                        name:
+                          connection.mode === "demo"
+                            ? t("common.demoListener")
+                            : connection.username,
+                      })}
+                    </h2>
+                    <p className="mt-1 text-xs text-white/65">{t("home.subtitle")}</p>
                   </div>
                   <button
                     onClick={handleStartRadio}
                     className="flex shrink-0 items-center gap-2 rounded-full bg-white px-5 py-2.5 text-xs font-bold text-[#0c0a18] shadow-lg hover:bg-white/90 transition"
                   >
                     <Radio className="h-3.5 w-3.5" />
-                    <span>Hızlı Karışık Başlat</span>
+                    <span>{t("home.quickShuffle")}</span>
                   </button>
                 </div>
               </div>
 
-              {renderAlbumGrid("Son Eklenen Albümler", sortedAlbums.slice(0, 10))}
+              {renderAlbumGrid(t("home.recentlyAddedAlbums"), sortedAlbums.slice(0, 10))}
               {recentPlayedAlbums.length > 0 &&
-                renderAlbumGrid("Son Dinlenen Albümler", recentPlayedAlbums.slice(0, 10))}
+                renderAlbumGrid(t("home.recentlyPlayedAlbums"), recentPlayedAlbums.slice(0, 10))}
             </div>
           )}
 
           {activeNav === "explore" && (
             <div className="flex flex-col gap-8">
               <div>
-                <h2 className="mb-4 text-2xl font-bold tracking-tight">Keşfet</h2>
+                <h2 className="mb-4 text-2xl font-bold tracking-tight">{t("sidebar.explore")}</h2>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                   {playlists.map((pl) => {
                     const cover = resolveCover(pl.coverArt);
@@ -1419,7 +1438,7 @@ export default function App() {
                         <div>
                           <div className="truncate text-sm font-semibold text-white">{pl.name}</div>
                           <div className="line-clamp-2 mt-0.5 text-[11.5px] text-white/55">
-                            {pl.comment ?? `${pl.songCount} şarkı`}
+                            {pl.comment ?? t("sidebar.songCount", { count: pl.songCount })}
                           </div>
                         </div>
                       </button>
@@ -1427,7 +1446,7 @@ export default function App() {
                   })}
                 </div>
               </div>
-              {renderAlbumGrid("Öne Çıkan Albümler", sortedAlbums.slice(0, 20))}
+              {renderAlbumGrid(t("explore.featuredAlbums"), sortedAlbums.slice(0, 20))}
             </div>
           )}
 
@@ -1438,9 +1457,9 @@ export default function App() {
                   <Radio className="h-7 w-7 text-white" />
                 </div>
                 <div>
-                  <h2 className="text-2xl font-bold">LiquidSonic Kişisel Radyo</h2>
+                  <h2 className="text-2xl font-bold">{t("radio.title")}</h2>
                   <p className="mt-1 max-w-xl text-xs leading-relaxed text-white/65">
-                    Kütüphanendeki tüm kayıpsız parçalardan anında kesintisiz bir radyo akışı oluştur.
+                    {t("radio.subtitle")}
                   </p>
                 </div>
                 <button
@@ -1448,7 +1467,7 @@ export default function App() {
                   className="flex items-center gap-2 rounded-full bg-white px-6 py-2.5 text-xs font-bold text-[#0c0a18] hover:bg-white/90 transition"
                 >
                   <Play className="h-3.5 w-3.5 fill-current" />
-                  <span>Radyo İstasyonunu Başlat</span>
+                  <span>{t("radio.startButton")}</span>
                 </button>
               </div>
               <TrackTable
@@ -1467,10 +1486,10 @@ export default function App() {
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="text-2xl font-bold tracking-tight">
-                    {activeNav === "recent" ? "Son Eklenenler" : "Albümler"}
+                    {activeNav === "recent" ? t("sidebar.recentlyAdded") : t("sidebar.albums")}
                   </h2>
                   <p className="text-xs text-white/50">
-                    Toplam {albums.length} albüm
+                    {t("library.totalAlbums", { count: albums.length })}
                   </p>
                 </div>
 
@@ -1479,10 +1498,10 @@ export default function App() {
                     <ArrowUpDown className="ml-2 mr-1 h-3.5 w-3.5 text-white/45" />
                     {(
                       [
-                        { key: "newest", label: "Son Eklenenler" },
-                        { key: "name", label: "A-Z" },
-                        { key: "artist", label: "Sanatçı" },
-                        { key: "year", label: "Yıl" },
+                        { key: "newest", label: t("sort.newest") },
+                        { key: "name", label: t("sort.az") },
+                        { key: "artist", label: t("sort.artist") },
+                        { key: "year", label: t("sort.year") },
                       ] as { key: AlbumSortKey; label: string }[]
                     ).map((opt) => (
                       <button
@@ -1554,13 +1573,15 @@ export default function App() {
                           onClick={() => setVisibleAlbumsCount((c) => c + 50)}
                           className="glass-pill rounded-full px-5 py-2 text-xs font-semibold text-white"
                         >
-                          Daha Fazla Göster ({list.length - visibleAlbumsCount} albüm kaldı)
+                          {t("library.showMoreAlbums", {
+                            remaining: list.length - visibleAlbumsCount,
+                          })}
                         </button>
                         <button
                           onClick={() => setVisibleAlbumsCount(list.length)}
                           className="rounded-full border border-white/12 px-4 py-2 text-xs font-medium text-white/70 hover:bg-white/10 hover:text-white transition"
                         >
-                          Tümünü Göster
+                          {t("library.showAll")}
                         </button>
                       </div>
                     )}
@@ -1578,7 +1599,7 @@ export default function App() {
                     <button
                       onClick={() => setSelectedArtist(null)}
                       className="glass-pill flex h-9 w-9 items-center justify-center rounded-full text-white"
-                      title="Sanatçılara dön"
+                      title={t("library.backToArtists")}
                     >
                       <ArrowLeft className="h-4 w-4" />
                     </button>
@@ -1587,17 +1608,19 @@ export default function App() {
                         {selectedArtist.artist.name}
                       </h2>
                       <p className="text-xs text-white/55">
-                        {selectedArtist.albums.length} albüm
+                        {t("sidebar.albumCount", { count: selectedArtist.albums.length })}
                       </p>
                     </div>
                   </div>
-                  {renderAlbumGrid("Albümler", selectedArtist.albums)}
+                  {renderAlbumGrid(t("common.albums"), selectedArtist.albums)}
                 </>
               ) : (
                 <>
                   <div className="flex items-center justify-between">
-                    <h2 className="text-2xl font-bold tracking-tight">Sanatçılar</h2>
-                    <span className="text-xs text-white/50">{artists.length} sanatçı</span>
+                    <h2 className="text-2xl font-bold tracking-tight">{t("sidebar.artists")}</h2>
+                    <span className="text-xs text-white/50">
+                      {t("library.artistCount", { count: artists.length })}
+                    </span>
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
                     {artists.map((artist) => {
@@ -1626,7 +1649,7 @@ export default function App() {
                               {artist.name}
                             </div>
                             <div className="text-[11px] text-white/50">
-                              {artist.albumCount} albüm
+                              {t("sidebar.albumCount", { count: artist.albumCount })}
                             </div>
                           </div>
                         </button>
@@ -1642,9 +1665,9 @@ export default function App() {
             <div className="flex flex-col gap-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-2xl font-bold tracking-tight">Şarkılar</h2>
+                  <h2 className="text-2xl font-bold tracking-tight">{t("sidebar.songs")}</h2>
                   <p className="text-xs text-white/50">
-                    Toplam {sortedSongs.length} şarkı
+                    {t("library.totalSongs", { count: sortedSongs.length })}
                   </p>
                 </div>
 
@@ -1653,11 +1676,11 @@ export default function App() {
                     <ArrowUpDown className="ml-2 mr-1 h-3.5 w-3.5 text-white/45" />
                     {(
                       [
-                        { key: "newest", label: "Son Eklenenler" },
-                        { key: "title", label: "Şarkı (A-Z)" },
-                        { key: "artist", label: "Sanatçı" },
-                        { key: "album", label: "Albüm" },
-                        { key: "duration", label: "Süre" },
+                        { key: "newest", label: t("sort.newest") },
+                        { key: "title", label: t("sort.songAz") },
+                        { key: "artist", label: t("sort.artist") },
+                        { key: "album", label: t("sort.album") },
+                        { key: "duration", label: t("sort.duration") },
                       ] as { key: SongSortKey; label: string }[]
                     ).map((opt) => (
                       <button
@@ -1679,7 +1702,7 @@ export default function App() {
                     className="glass-pill flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold text-white"
                   >
                     <Play className="h-3.5 w-3.5 fill-current" />
-                    <span>Tümünü Oynat</span>
+                    <span>{t("library.playAll")}</span>
                   </button>
                 </div>
               </div>
@@ -1700,13 +1723,15 @@ export default function App() {
                     onClick={() => setVisibleSongsCount((c) => c + 120)}
                     className="glass-pill rounded-full px-5 py-2 text-xs font-semibold text-white"
                   >
-                    Daha Fazla Şarkı Göster ({sortedSongs.length - visibleSongsCount} kaldı)
+                    {t("library.showMoreSongs", {
+                      remaining: sortedSongs.length - visibleSongsCount,
+                    })}
                   </button>
                   <button
                     onClick={() => setVisibleSongsCount(sortedSongs.length)}
                     className="rounded-full border border-white/12 px-4 py-2 text-xs font-medium text-white/70 hover:bg-white/10 hover:text-white transition"
                   >
-                    Tümünü Göster
+                    {t("library.showAll")}
                   </button>
                 </div>
               )}
@@ -1718,17 +1743,17 @@ export default function App() {
               <div className="flex items-center gap-2.5">
                 <Search className="h-5 w-5 text-white/60" />
                 <h2 className="text-2xl font-bold tracking-tight">
-                  “{searchQuery}” için sonuçlar
+                  {t("search.resultsFor", { query: searchQuery })}
                 </h2>
               </div>
 
               {searchResults && searchResults.albums.length > 0 && (
-                renderAlbumGrid("Albümler", searchResults.albums)
+                renderAlbumGrid(t("common.albums"), searchResults.albums)
               )}
 
               <div>
                 <h3 className="mb-3 text-sm font-semibold uppercase tracking-wider text-white/55">
-                  Şarkılar
+                  {t("common.songs")}
                 </h3>
                 <TrackTable
                   tracks={searchResults?.songs ?? []}

@@ -19,11 +19,11 @@ use crate::discord::DiscordRpcManager;
 use crate::subsonic::SubsonicClient;
 
 fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
-    let toggle_i = MenuItem::with_id(app, "toggle_window", "LiquidSonic'i Göster / Gizle", true, None::<&str>)?;
-    let play_i = MenuItem::with_id(app, "play_pause", "Oynat / Duraklat", true, None::<&str>)?;
-    let next_i = MenuItem::with_id(app, "next_track", "Sonraki Şarkı", true, None::<&str>)?;
-    let prev_i = MenuItem::with_id(app, "prev_track", "Önceki Şarkı", true, None::<&str>)?;
-    let quit_i = MenuItem::with_id(app, "quit", "Çıkış", true, None::<&str>)?;
+    let toggle_i = MenuItem::with_id(app, "toggle_window", "Show / Hide LiquidSonic", true, None::<&str>)?;
+    let play_i = MenuItem::with_id(app, "play_pause", "Play / Pause", true, None::<&str>)?;
+    let next_i = MenuItem::with_id(app, "next_track", "Next Track", true, None::<&str>)?;
+    let prev_i = MenuItem::with_id(app, "prev_track", "Previous Track", true, None::<&str>)?;
+    let quit_i = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
 
     let menu = Menu::with_items(app, &[&toggle_i, &play_i, &next_i, &prev_i, &quit_i])?;
 

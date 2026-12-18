@@ -1,6 +1,17 @@
 import { useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Maximize2, Minimize2, Minus, X, Sparkles, Radio, Disc, RefreshCw } from "lucide-react";
+import {
+  Disc,
+  Globe,
+  Maximize2,
+  Minimize2,
+  Minus,
+  Radio,
+  RefreshCw,
+  Sparkles,
+  X,
+} from "lucide-react";
+import { useI18n } from "../i18n/I18nContext";
 import { isTauriRuntime } from "../services/api";
 import type { ConnectionState, DiscordRpcStatus } from "../types/music";
 
@@ -19,6 +30,7 @@ export function Titlebar({
   onRefresh,
   onOpenLogin,
 }: TitlebarProps) {
+  const { locale, toggleLocale, t } = useI18n();
   const [isMaximized, setIsMaximized] = useState(false);
 
   useEffect(() => {
@@ -50,12 +62,12 @@ export function Titlebar({
       data-tauri-drag-region
       className="relative z-30 flex h-11 shrink-0 items-center justify-between px-4 border-b border-white/[0.06] bg-white/[0.02] backdrop-blur-md"
     >
-      {/* Left draggable space + Server & Discord RPC pills */}
+      {/* Left draggable space + Server, Discord RPC & Refresh pills */}
       <div data-tauri-drag-region className="flex items-center gap-2">
         <button
           onClick={() => onOpenLogin("server")}
           className="flex items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.08] px-2.5 py-1 text-[11px] font-medium text-white/80 hover:bg-white/15 hover:text-white transition"
-          title="Sunucu bağlantısını yönet"
+          title={t("titlebar.manageServer")}
         >
           {connection.mode === "connected" ? (
             <>
@@ -66,7 +78,7 @@ export function Titlebar({
           ) : (
             <>
               <Sparkles className="h-3 w-3 text-violet-300" />
-              <span>Demo Modu</span>
+              <span>{t("common.demoMode")}</span>
             </>
           )}
         </button>
@@ -74,7 +86,7 @@ export function Titlebar({
         <button
           onClick={() => onOpenLogin("discord")}
           className="flex items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.06] px-2.5 py-1 text-[11px] font-medium text-white/75 hover:bg-white/14 hover:text-white transition"
-          title="Discord Rich Presence ayarları"
+          title={t("titlebar.discordSettings")}
         >
           <span
             className={`h-1.5 w-1.5 rounded-full ${
@@ -88,10 +100,10 @@ export function Titlebar({
           <Disc className="h-3 w-3 text-indigo-300" />
           <span>
             {!discordStatus.enabled
-              ? "Discord"
+              ? t("titlebar.discord")
               : discordStatus.connected
-                ? "Discord RPC"
-                : "Discord Bekleniyor"}
+                ? t("titlebar.discordRpc")
+                : t("titlebar.discordWaiting")}
           </span>
         </button>
 
@@ -99,12 +111,12 @@ export function Titlebar({
           onClick={onRefresh}
           disabled={isRefreshing}
           className="flex items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.06] px-2.5 py-1 text-[11px] font-medium text-white/75 hover:bg-white/14 hover:text-white disabled:opacity-60 transition"
-          title="Sunucudan kütüphaneyi yenile (F5 / Ctrl+R)"
+          title={t("titlebar.refreshTooltip")}
         >
           <RefreshCw
             className={`h-3 w-3 text-white/80 ${isRefreshing ? "animate-spin" : ""}`}
           />
-          <span>{isRefreshing ? "Yenileniyor..." : "Yenile"}</span>
+          <span>{isRefreshing ? t("titlebar.refreshing") : t("titlebar.refresh")}</span>
         </button>
       </div>
 
@@ -116,18 +128,27 @@ export function Titlebar({
         LiquidSonic
       </div>
 
-      {/* Right minimal window controls */}
+      {/* Right language switch + minimal window controls */}
       <div className="flex items-center gap-1.5">
         <button
+          onClick={toggleLocale}
+          title={t("titlebar.switchLanguage")}
+          className="mr-1 flex items-center gap-1 rounded-full border border-white/12 bg-white/[0.06] px-2 py-0.5 text-[10.5px] font-semibold uppercase tracking-wider text-white/70 hover:bg-white/15 hover:text-white transition"
+        >
+          <Globe className="h-3 w-3" />
+          <span>{locale.toUpperCase()}</span>
+        </button>
+
+        <button
           onClick={handleMinimize}
-          aria-label="Küçült"
+          aria-label={t("common.minimize")}
           className="flex h-7 w-7 items-center justify-center rounded-lg text-white/65 hover:bg-white/12 hover:text-white transition"
         >
           <Minus className="h-3.5 w-3.5" />
         </button>
         <button
           onClick={handleToggleMaximize}
-          aria-label={isMaximized ? "Geri Yükle" : "Büyüt"}
+          aria-label={isMaximized ? t("common.restore") : t("common.maximize")}
           className="flex h-7 w-7 items-center justify-center rounded-lg text-white/65 hover:bg-white/12 hover:text-white transition"
         >
           {isMaximized ? (
@@ -138,8 +159,8 @@ export function Titlebar({
         </button>
         <button
           onClick={handleClose}
-          aria-label="Sistem tepsisine küçült"
-          title="Kapat (Sistem tepsisine küçülür)"
+          aria-label={t("common.closeToTray")}
+          title={t("common.closeToTray")}
           className="flex h-7 w-7 items-center justify-center rounded-lg text-white/65 hover:bg-rose-500/80 hover:text-white transition"
         >
           <X className="h-3.5 w-3.5" />

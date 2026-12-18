@@ -1,4 +1,5 @@
 import { Clock, ListPlus, Music2, Pause, Play } from "lucide-react";
+import { useI18n } from "../i18n/I18nContext";
 import type { Track } from "../types/music";
 import { formatAddedDate, formatAudioBadge, formatTime } from "../utils/format";
 
@@ -21,6 +22,8 @@ export function TrackTable({
   onPlayTrack,
   onAddToQueue,
 }: TrackTableProps) {
+  const { locale, t } = useI18n();
+
   const resolveCover = (coverArt?: string | null) => {
     if (!coverArt) return null;
     if (coverArt.startsWith("data:") || coverArt.startsWith("http")) return coverArt;
@@ -31,7 +34,7 @@ export function TrackTable({
     return (
       <div className="glass-card flex flex-col items-center justify-center rounded-2xl py-16 text-center">
         <Music2 className="mb-3 h-10 w-10 text-white/30" />
-        <p className="text-sm font-medium text-white/70">Bu listede henüz şarkı yok</p>
+        <p className="text-sm font-medium text-white/70">{t("table.empty")}</p>
       </div>
     );
   }
@@ -46,13 +49,13 @@ export function TrackTable({
             : "grid-cols-[minmax(0,2.2fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_84px]"
         }`}
       >
-        <div>Şarkı</div>
-        <div>Sanatçı</div>
-        <div>Albüm</div>
-        {showAddedDate && <div className="text-right">Eklenme</div>}
+        <div>{t("table.song")}</div>
+        <div>{t("table.artist")}</div>
+        <div>{t("table.album")}</div>
+        {showAddedDate && <div className="text-right">{t("table.added")}</div>}
         <div className="flex items-center justify-end gap-1">
           <Clock className="h-3.5 w-3.5" />
-          <span>Süre</span>
+          <span>{t("table.duration")}</span>
         </div>
       </div>
 
@@ -62,7 +65,7 @@ export function TrackTable({
           const isCurrent = currentTrackId === track.id;
           const cover = resolveCover(track.coverArt);
           const badge = formatAudioBadge(track.suffix, track.bitRate);
-          const addedLabel = showAddedDate ? formatAddedDate(track.created) : null;
+          const addedLabel = showAddedDate ? formatAddedDate(track.created, locale) : null;
 
           return (
             <div
@@ -158,7 +161,7 @@ export function TrackTable({
                     e.stopPropagation();
                     onAddToQueue(track);
                   }}
-                  title="Kuyruğa ekle"
+                  title={t("table.addToQueue")}
                   className="opacity-0 group-hover:opacity-100 flex h-7 w-7 items-center justify-center rounded-lg text-white/65 hover:bg-white/15 hover:text-white transition"
                 >
                   <ListPlus className="h-3.5 w-3.5" />

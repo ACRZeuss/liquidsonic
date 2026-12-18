@@ -16,6 +16,7 @@ import {
   Volume2,
   VolumeX,
 } from "lucide-react";
+import { useI18n } from "../i18n/I18nContext";
 import type { RepeatMode, Track } from "../types/music";
 import { formatAudioBadge, formatTime } from "../utils/format";
 
@@ -62,6 +63,7 @@ export function FloatingPlayer({
   onToggleDrawer,
   onOpenFullscreen,
 }: FloatingPlayerProps) {
+  const { t } = useI18n();
   const [prevVolume, setPrevVolume] = useState(0.85);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
 
@@ -85,7 +87,7 @@ export function FloatingPlayer({
         <div className="flex shrink-0 items-center gap-1">
           <button
             onClick={onToggleShuffle}
-            title="Karıştır"
+            title={t("player.shuffle")}
             className={`flex h-8 w-8 items-center justify-center rounded-full transition ${
               isShuffled
                 ? "bg-white/20 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.3)]"
@@ -97,7 +99,7 @@ export function FloatingPlayer({
 
           <button
             onClick={onPrevious}
-            title="Önceki"
+            title={t("player.previous")}
             className="flex h-8 w-8 items-center justify-center rounded-full text-white/80 hover:bg-white/12 hover:text-white active:scale-90 transition"
           >
             <SkipBack className="h-[18px] w-[18px] fill-current" />
@@ -105,7 +107,7 @@ export function FloatingPlayer({
 
           <button
             onClick={onTogglePlay}
-            title={isPlaying ? "Duraklat" : "Oynat"}
+            title={isPlaying ? t("player.pause") : t("player.play")}
             className="flex h-10 w-10 items-center justify-center rounded-full text-white hover:bg-white/15 active:scale-90 transition"
           >
             {isLoading ? (
@@ -119,7 +121,7 @@ export function FloatingPlayer({
 
           <button
             onClick={onNext}
-            title="Sonraki"
+            title={t("player.next")}
             className="flex h-8 w-8 items-center justify-center rounded-full text-white/80 hover:bg-white/12 hover:text-white active:scale-90 transition"
           >
             <SkipForward className="h-[18px] w-[18px] fill-current" />
@@ -127,7 +129,7 @@ export function FloatingPlayer({
 
           <button
             onClick={onCycleRepeat}
-            title={`Tekrarla: ${repeatMode}`}
+            title={t("player.repeat", { mode: repeatMode })}
             className={`flex h-8 w-8 items-center justify-center rounded-full transition ${
               repeatMode !== "off"
                 ? "bg-white/20 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.3)]"
@@ -147,13 +149,13 @@ export function FloatingPlayer({
           <button
             type="button"
             onClick={onOpenFullscreen}
-            title="Tam ekran görünümü aç"
+            title={t("player.openFullscreen")}
             className="group/art relative h-10 w-10 shrink-0 overflow-hidden rounded-full border border-white/25 bg-white/10 shadow-[0_6px_16px_rgba(0,0,0,0.45)] cursor-pointer"
           >
             {resolvedCover ? (
               <img
                 src={resolvedCover}
-                alt={currentTrack?.title ?? "Kapak"}
+                alt={currentTrack?.title ?? t("player.coverAlt")}
                 className="h-full w-full object-cover transition group-hover/art:scale-110"
               />
             ) : (
@@ -170,7 +172,7 @@ export function FloatingPlayer({
             <div className="flex items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-1.5">
                 <span className="truncate text-[13px] font-semibold tracking-tight text-white drop-shadow-[0_1px_6px_rgba(0,0,0,0.35)]">
-                  {currentTrack ? currentTrack.title : "Çalmak için bir şarkı seçin"}
+                  {currentTrack ? currentTrack.title : t("player.selectTrack")}
                 </span>
                 {badge && (
                   <span className="shrink-0 rounded-full border border-white/25 bg-white/14 px-2 py-[1px] text-[9px] font-bold tracking-wider text-white/95">
@@ -206,7 +208,7 @@ export function FloatingPlayer({
                   onChange={(e) => onSeek(Number(e.target.value))}
                   disabled={!currentTrack}
                   className="liquid-slider relative z-10 w-full"
-                  aria-label="Şarkı ilerleme çubuğu"
+                  aria-label={t("player.progressLabel")}
                 />
               </div>
               <span className="w-7 text-right text-[10px] font-medium tabular-nums text-white/60">
@@ -216,12 +218,12 @@ export function FloatingPlayer({
           </div>
         </div>
 
-        {/* Right: More, Lyrics, Queue, Volume */}
+        {/* Right: More, Lyrics, Queue, Volume, Fullscreen */}
         <div className="relative flex shrink-0 items-center gap-1">
           <div className="relative">
             <button
               onClick={() => setShowMoreMenu((prev) => !prev)}
-              title="Daha fazla"
+              title={t("player.more")}
               className="flex h-8 w-8 items-center justify-center rounded-full text-white/70 hover:bg-white/12 hover:text-white transition"
             >
               <MoreHorizontal className="h-4 w-4" />
@@ -229,23 +231,24 @@ export function FloatingPlayer({
             {showMoreMenu && currentTrack && (
               <div className="glass-floating absolute bottom-12 right-0 w-52 rounded-2xl p-2.5 text-xs text-white/85">
                 <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-white/45">
-                  Ses Bilgisi
+                  {t("player.audioInfo")}
                 </div>
                 <div className="px-2 py-1">
-                  Format:{" "}
+                  {t("player.format")}:{" "}
                   <span className="font-semibold text-white">
                     {currentTrack.suffix?.toUpperCase() ?? "FLAC"}
                   </span>
                 </div>
                 {currentTrack.bitRate && (
                   <div className="px-2 py-1">
-                    Bit Hızı:{" "}
+                    {t("player.bitRate")}:{" "}
                     <span className="font-semibold text-white">{currentTrack.bitRate} kbps</span>
                   </div>
                 )}
                 {currentTrack.genre && (
                   <div className="px-2 py-1">
-                    Tür: <span className="font-semibold text-white">{currentTrack.genre}</span>
+                    {t("player.genre")}:{" "}
+                    <span className="font-semibold text-white">{currentTrack.genre}</span>
                   </div>
                 )}
               </div>
@@ -254,7 +257,7 @@ export function FloatingPlayer({
 
           <button
             onClick={() => onToggleDrawer("lyrics")}
-            title="Şarkı sözleri"
+            title={t("player.lyrics")}
             className={`flex h-8 w-8 items-center justify-center rounded-full transition ${
               activeDrawer === "lyrics"
                 ? "bg-white/22 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.3)]"
@@ -266,7 +269,7 @@ export function FloatingPlayer({
 
           <button
             onClick={() => onToggleDrawer("queue")}
-            title="Çalma Kuyruğu"
+            title={t("player.queue")}
             className={`flex h-8 w-8 items-center justify-center rounded-full transition ${
               activeDrawer === "queue"
                 ? "bg-white/22 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.3)]"
@@ -279,7 +282,7 @@ export function FloatingPlayer({
           <div className="ml-0.5 flex items-center gap-1.5 pl-1">
             <button
               onClick={handleToggleMute}
-              title={volume === 0 ? "Sesi aç" : "Sessize al"}
+              title={volume === 0 ? t("player.unmute") : t("player.mute")}
               className="flex h-8 w-8 items-center justify-center rounded-full text-white/80 hover:bg-white/12 hover:text-white transition"
             >
               {volume === 0 ? (
@@ -303,14 +306,14 @@ export function FloatingPlayer({
                 value={volume}
                 onChange={(e) => onVolumeChange(Number(e.target.value))}
                 className="liquid-slider relative z-10 w-full"
-                aria-label="Ses seviyesi"
+                aria-label={t("player.volumeLabel")}
               />
             </div>
           </div>
 
           <button
             onClick={onOpenFullscreen}
-            title="Tam ekran oynatıcı"
+            title={t("player.openFullscreen")}
             className="ml-0.5 flex h-8 w-8 items-center justify-center rounded-full text-white/75 hover:bg-white/14 hover:text-white transition"
           >
             <Maximize2 className="h-3.5 w-3.5" />

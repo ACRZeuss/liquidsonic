@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useState } from "react";
 import {
   CheckCircle2,
   Disc,
+  Globe,
   KeyRound,
   Loader2,
   LogOut,
@@ -11,6 +12,8 @@ import {
   User,
   X,
 } from "lucide-react";
+import { useI18n } from "../i18n/I18nContext";
+import type { Locale } from "../i18n/translations";
 import type { ConnectionState, DiscordRpcStatus, DiscordSettings } from "../types/music";
 
 interface LoginModalProps {
@@ -45,6 +48,7 @@ export function LoginModal({
   onDisconnect,
   onSaveDiscord,
 }: LoginModalProps) {
+  const { locale, setLocale, t } = useI18n();
   const [activeTab, setActiveTab] = useState<"server" | "discord">(initialTab);
   const [serverUrl, setServerUrl] = useState(
     connection.mode === "connected" ? connection.serverUrl : "https://music.example.com"
@@ -57,7 +61,6 @@ export function LoginModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Discord RPC local form state
   const [rpcEnabled, setRpcEnabled] = useState(discordSettings.enabled);
   const [rpcClientId, setRpcClientId] = useState(discordSettings.clientId);
   const [savingRpc, setSavingRpc] = useState(false);
@@ -79,7 +82,7 @@ export function LoginModal({
     e.preventDefault();
     setError(null);
     if (!serverUrl.trim() || !username.trim() || !password) {
-      setError("Lütfen sunucu URL'si, kullanıcı adı ve şifre alanlarını doldurun.");
+      setError(t("modal.validationRequired"));
       return;
     }
 
@@ -104,7 +107,7 @@ export function LoginModal({
         enabled: rpcEnabled,
         clientId: rpcClientId.trim(),
       });
-      setRpcSavedMsg("Discord Rich Presence ayarları kaydedildi.");
+      setRpcSavedMsg(t("modal.discordSaved"));
     } finally {
       setSavingRpc(false);
     }
@@ -116,7 +119,7 @@ export function LoginModal({
         {canClose && (
           <button
             onClick={onClose}
-            aria-label="Kapat"
+            aria-label={t("common.close")}
             className="absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-xl text-white/55 hover:bg-white/12 hover:text-white transition"
           >
             <X className="h-4 w-4" />
@@ -124,15 +127,42 @@ export function LoginModal({
         )}
 
         {/* Header */}
-        <div className="mb-5 flex items-center gap-3">
+        <div className="mb-4 flex items-center gap-3">
           <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-violet-400 via-fuchsia-500 to-indigo-600 shadow-[0_8px_24px_rgba(139,92,246,0.5)] border border-white/25">
             <Music2 className="h-5 w-5 text-white" />
           </div>
           <div>
-            <h2 className="text-lg font-bold tracking-tight">LiquidSonic Ayarları</h2>
-            <p className="text-xs text-white/60">
-              Navidrome sunucu bağlantısı ve Discord Rich Presence
-            </p>
+            <h2 className="text-lg font-bold tracking-tight">{t("modal.title")}</h2>
+            <p className="text-xs text-white/60">{t("modal.subtitle")}</p>
+          </div>
+        </div>
+
+        {/* Language Selector Strip */}
+        <div className="mb-4 flex items-center justify-between rounded-2xl border border-white/10 bg-white/[0.05] px-3.5 py-2">
+          <div className="flex items-center gap-2 text-xs font-medium text-white/75">
+            <Globe className="h-3.5 w-3.5 text-violet-300" />
+            <span>{t("common.language")}</span>
+          </div>
+          <div className="flex items-center gap-1 rounded-xl bg-white/[0.06] p-0.5">
+            {(
+              [
+                { code: "en", label: "English" },
+                { code: "tr", label: "Türkçe" },
+              ] as { code: Locale; label: string }[]
+            ).map((lang) => (
+              <button
+                key={lang.code}
+                type="button"
+                onClick={() => setLocale(lang.code)}
+                className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                  locale === lang.code
+                    ? "bg-white text-[#0c0a18] shadow-sm"
+                    : "text-white/65 hover:text-white"
+                }`}
+              >
+                {lang.label}
+              </button>
+            ))}
           </div>
         </div>
 
@@ -148,7 +178,7 @@ export function LoginModal({
             }`}
           >
             <Server className="h-3.5 w-3.5" />
-            <span>Sunucu</span>
+            <span>{t("modal.tabServer")}</span>
           </button>
           <button
             type="button"
@@ -160,7 +190,7 @@ export function LoginModal({
             }`}
           >
             <Disc className="h-3.5 w-3.5" />
-            <span>Discord RPC</span>
+            <span>{t("modal.tabDiscord")}</span>
           </button>
         </div>
 
@@ -169,7 +199,7 @@ export function LoginModal({
             <form onSubmit={handleSubmit} className="flex flex-col gap-3.5">
               <label className="flex flex-col gap-1.5">
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-white/55">
-                  Sunucu URL
+                  {t("modal.serverUrl")}
                 </span>
                 <div className="relative">
                   <Server className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-white/40" />
@@ -177,7 +207,7 @@ export function LoginModal({
                     type="url"
                     value={serverUrl}
                     onChange={(e) => setServerUrl(e.target.value)}
-                    placeholder="https://navidrome.alanadiniz.com"
+                    placeholder={t("modal.serverUrlPlaceholder")}
                     className="w-full rounded-xl border border-white/15 bg-white/[0.07] py-2.5 pl-10 pr-3 text-xs text-white placeholder:text-white/35 outline-none focus:border-white/35 focus:bg-white/[0.12] transition"
                   />
                 </div>
@@ -185,7 +215,7 @@ export function LoginModal({
 
               <label className="flex flex-col gap-1.5">
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-white/55">
-                  Kullanıcı Adı
+                  {t("modal.username")}
                 </span>
                 <div className="relative">
                   <User className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-white/40" />
@@ -193,7 +223,7 @@ export function LoginModal({
                     type="text"
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
-                    placeholder="kullanici"
+                    placeholder={t("modal.usernamePlaceholder")}
                     className="w-full rounded-xl border border-white/15 bg-white/[0.07] py-2.5 pl-10 pr-3 text-xs text-white placeholder:text-white/35 outline-none focus:border-white/35 focus:bg-white/[0.12] transition"
                   />
                 </div>
@@ -201,7 +231,7 @@ export function LoginModal({
 
               <label className="flex flex-col gap-1.5">
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-white/55">
-                  Şifre
+                  {t("modal.password")}
                 </span>
                 <div className="relative">
                   <KeyRound className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-white/40" />
@@ -222,7 +252,7 @@ export function LoginModal({
                   onChange={(e) => setRemember(e.target.checked)}
                   className="h-3.5 w-3.5 rounded accent-violet-500"
                 />
-                <span>Kimlik bilgilerini işletim sistemi kasasında (Keyring) sakla</span>
+                <span>{t("modal.rememberKeyring")}</span>
               </label>
 
               {error && (
@@ -239,17 +269,17 @@ export function LoginModal({
                 {submitting ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" />
-                    <span>Bağlanıyor...</span>
+                    <span>{t("modal.connecting")}</span>
                   </>
                 ) : (
-                  <span>Sunucuya Bağlan</span>
+                  <span>{t("modal.connectButton")}</span>
                 )}
               </button>
             </form>
 
             <div className="my-4 flex items-center gap-3 text-[11px] text-white/40">
               <div className="h-px flex-1 bg-white/10" />
-              <span>veya</span>
+              <span>{t("common.or")}</span>
               <div className="h-px flex-1 bg-white/10" />
             </div>
 
@@ -263,7 +293,7 @@ export function LoginModal({
                 className="glass-pill flex w-full items-center justify-center gap-2 rounded-xl py-2.5 text-xs font-semibold text-white"
               >
                 <Sparkles className="h-3.5 w-3.5 text-violet-300" />
-                <span>Demo Modu ile Keşfet (Sunucusuz)</span>
+                <span>{t("modal.exploreDemo")}</span>
               </button>
 
               {connection.mode === "connected" && (
@@ -276,7 +306,7 @@ export function LoginModal({
                   className="flex w-full items-center justify-center gap-2 rounded-xl border border-rose-400/20 bg-rose-500/10 py-2 text-xs font-medium text-rose-200 hover:bg-rose-500/20 transition"
                 >
                   <LogOut className="h-3.5 w-3.5" />
-                  <span>Sunucu Bağlantısını Kes & Kaydı Sil</span>
+                  <span>{t("modal.disconnect")}</span>
                 </button>
               )}
             </div>
@@ -298,17 +328,17 @@ export function LoginModal({
                 <div>
                   <div className="text-xs font-semibold text-white">
                     {!discordStatus.enabled
-                      ? "Discord Rich Presence Kapalı"
+                      ? t("modal.discordOff")
                       : discordStatus.connected
-                        ? "Discord Masaüstüne Bağlı"
-                        : "Discord Bağlantısı Bekleniyor"}
+                        ? t("modal.discordConnected")
+                        : t("modal.discordWaiting")}
                   </div>
                   <div className="text-[11px] text-white/55">
                     {discordStatus.error
                       ? discordStatus.error
                       : discordStatus.connected
-                        ? "Çalan şarkı ve canlı ilerleme çubuğu paylaşılıyor"
-                        : "Discord masaüstü uygulaması açıkken otomatik bağlanır"}
+                        ? t("modal.discordSharing")
+                        : t("modal.discordAutoConnect")}
                   </div>
                 </div>
               </div>
@@ -317,9 +347,11 @@ export function LoginModal({
             {/* Enable Toggle */}
             <label className="flex items-center justify-between rounded-2xl border border-white/12 bg-white/[0.05] px-4 py-3 cursor-pointer">
               <div>
-                <div className="text-xs font-semibold text-white">Rich Presence Etkinleştir</div>
+                <div className="text-xs font-semibold text-white">
+                  {t("modal.discordEnableTitle")}
+                </div>
                 <div className="text-[11px] text-white/55">
-                  Profilinde “Dinliyor” durumu ve albüm kapağı göster
+                  {t("modal.discordEnableSubtitle")}
                 </div>
               </div>
               <button
@@ -342,20 +374,19 @@ export function LoginModal({
             {/* Discord Application ID */}
             <label className="flex flex-col gap-1.5">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-white/55">
-                Discord Application ID
+                {t("modal.discordAppId")}
               </span>
               <input
                 type="text"
                 value={rpcClientId}
                 onChange={(e) => setRpcClientId(e.target.value)}
-                placeholder="Örn: 1234567890123456789"
+                placeholder={t("modal.discordAppIdPlaceholder")}
                 className="w-full rounded-xl border border-white/15 bg-white/[0.07] px-3.5 py-2.5 text-xs font-mono text-white placeholder:text-white/35 outline-none focus:border-white/35 focus:bg-white/[0.12] transition"
               />
               <span className="text-[11px] leading-relaxed text-white/50">
+                {t("modal.discordHintPrefix")}{" "}
                 <strong className="text-white/75">discord.com/developers/applications</strong>{" "}
-                adresinden “LiquidSonic” adıyla ücretsiz bir uygulama oluşturup{" "}
-                <strong className="text-white/75">Application ID</strong> değerini buraya
-                yapıştırın.
+                {t("modal.discordHintSuffix")}
               </span>
             </label>
 
@@ -374,10 +405,10 @@ export function LoginModal({
               {savingRpc ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  <span>Kaydediliyor...</span>
+                  <span>{t("modal.saving")}</span>
                 </>
               ) : (
-                <span>Ayarları Kaydet & Bağlan</span>
+                <span>{t("modal.saveAndConnect")}</span>
               )}
             </button>
           </form>
