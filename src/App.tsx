@@ -628,10 +628,52 @@ export default function App() {
     pushDiscordPresence(currentTrack, isPlaying, positionRef.current, durationSecs);
   }, [currentTrack, isPlaying, durationSecs, pushDiscordPresence]);
 
+  // Playback history & non-repeating shuffle bag (so Previous always returns to actual played tracks)
+  const playHistoryRef = useRef<number[]>([]);
+  const forwardHistoryRef = useRef<number[]>([]);
+  const shuffleBagRef = useRef<number[]>([]);
+
+  const refillShuffleBag = useCallback((queueLen: number, excludeIdx: number) => {
+    const indices: number[] = [];
+    for (let i = 0; i < queueLen; i++) {
+      if (i !== excludeIdx) indices.push(i);
+    }
+    for (let i = indices.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [indices[i], indices[j]] = [indices[j], indices[i]];
+    }
+    shuffleBagRef.current = indices;
+  }, []);
+
   // Core playback starter for a track inside a queue
   const startTrackAtIndex = useCallback(
-    async (newQueue: Track[], index: number) => {
+    async (
+      newQueue: Track[],
+      index: number,
+      options?: { recordHistory?: boolean }
+    ) => {
       if (index < 0 || index >= newQueue.length) return;
+      const isSameQueue =
+        newQueue.length === queue.length &&
+        (newQueue === queue || newQueue[0]?.id === queue[0]?.id);
+
+      if (!isSameQueue) {
+        playHistoryRef.current = [];
+        forwardHistoryRef.current = [];
+        shuffleBagRef.current = [];
+      } else if (options?.recordHistory !== false) {
+        if (queueIndex >= 0 && queueIndex < newQueue.length && queueIndex !== index) {
+          playHistoryRef.current.push(queueIndex);
+          if (playHistoryRef.current.length > 100) {
+            playHistoryRef.current.shift();
+          }
+        }
+        forwardHistoryRef.current = [];
+      }
+
+      // Remove chosen index from shuffle bag so it won't immediately repeat
+      shuffleBagRef.current = shuffleBagRef.current.filter((i) => i !== index);
+
       const track = newQueue[index];
       setQueue(newQueue);
       setQueueIndex(index);
@@ -654,7 +696,7 @@ export default function App() {
         setIsPlaying(true);
       }
     },
-    [connection.mode]
+    [connection.mode, queue, queueIndex]
   );
 
   const handleTogglePlay = useCallback(async () => {
@@ -690,14 +732,32 @@ export default function App() {
   const handleNext = useCallback(async () => {
     if (queue.length === 0) return;
     if (repeatMode === "one") {
-      await startTrackAtIndex(queue, queueIndex);
+      await startTrackAtIndex(queue, queueIndex, { recordHistory: false });
       return;
     }
+
+    // If user previously stepped back with Previous, step forward through that exact history first
+    while (forwardHistoryRef.current.length > 0) {
+      const fwdIdx = forwardHistoryRef.current.pop()!;
+      if (fwdIdx >= 0 && fwdIdx < queue.length && fwdIdx !== queueIndex) {
+        if (queueIndex >= 0 && queueIndex < queue.length) {
+          playHistoryRef.current.push(queueIndex);
+          if (playHistoryRef.current.length > 100) playHistoryRef.current.shift();
+        }
+        await startTrackAtIndex(queue, fwdIdx, { recordHistory: false });
+        return;
+      }
+    }
+
     let nextIdx = queueIndex + 1;
     if (isShuffled && queue.length > 1) {
-      do {
-        nextIdx = Math.floor(Math.random() * queue.length);
-      } while (nextIdx === queueIndex);
+      shuffleBagRef.current = shuffleBagRef.current.filter(
+        (i) => i >= 0 && i < queue.length && i !== queueIndex
+      );
+      if (shuffleBagRef.current.length === 0) {
+        refillShuffleBag(queue.length, queueIndex);
+      }
+      nextIdx = shuffleBagRef.current.shift() ?? 0;
     } else if (nextIdx >= queue.length) {
       if (repeatMode === "all") {
         nextIdx = 0;
@@ -706,8 +766,13 @@ export default function App() {
         return;
       }
     }
-    await startTrackAtIndex(queue, nextIdx);
-  }, [queue, queueIndex, isShuffled, repeatMode, startTrackAtIndex]);
+
+    if (queueIndex >= 0 && queueIndex < queue.length && queueIndex !== nextIdx) {
+      playHistoryRef.current.push(queueIndex);
+      if (playHistoryRef.current.length > 100) playHistoryRef.current.shift();
+    }
+    await startTrackAtIndex(queue, nextIdx, { recordHistory: false });
+  }, [queue, queueIndex, isShuffled, repeatMode, refillShuffleBag, startTrackAtIndex]);
 
   const handlePrevious = useCallback(async () => {
     if (queue.length === 0) return;
@@ -718,8 +783,22 @@ export default function App() {
       }
       return;
     }
-    const prevIdx = queueIndex > 0 ? queueIndex - 1 : queue.length - 1;
-    await startTrackAtIndex(queue, prevIdx);
+
+    // Walk back through the exact songs actually played (critical when Shuffle is ON!)
+    while (playHistoryRef.current.length > 0) {
+      const prevIdx = playHistoryRef.current.pop()!;
+      if (prevIdx >= 0 && prevIdx < queue.length && prevIdx !== queueIndex) {
+        if (queueIndex >= 0 && queueIndex < queue.length) {
+          forwardHistoryRef.current.push(queueIndex);
+          if (forwardHistoryRef.current.length > 100) forwardHistoryRef.current.shift();
+        }
+        await startTrackAtIndex(queue, prevIdx, { recordHistory: false });
+        return;
+      }
+    }
+
+    const fallbackIdx = queueIndex > 0 ? queueIndex - 1 : queue.length - 1;
+    await startTrackAtIndex(queue, fallbackIdx, { recordHistory: false });
   }, [queue, queueIndex, positionSecs, connection.mode, startTrackAtIndex]);
 
   const handleSeek = useCallback(
@@ -799,14 +878,30 @@ export default function App() {
     }
   }, [connection.mode, isPlaying, isLoadingAudio, durationSecs, currentTrack]);
 
-  // Preload next track in background once current track starts playing for instant Next switching
+  // Preload actual next track in background (works with Shuffle & forward history too!)
   useEffect(() => {
     if (connection.mode !== "connected" || !isTauriRuntime() || !isPlaying || isLoadingAudio) {
       return;
     }
-    const nextIdx = queueIndex + 1;
-    if (nextIdx >= queue.length) return;
-    const nextTrack = queue[nextIdx];
+    if (queue.length <= 1) return;
+
+    let upcomingIdx: number | null = null;
+    if (forwardHistoryRef.current.length > 0) {
+      upcomingIdx = forwardHistoryRef.current[forwardHistoryRef.current.length - 1];
+    } else if (isShuffled) {
+      shuffleBagRef.current = shuffleBagRef.current.filter(
+        (i) => i >= 0 && i < queue.length && i !== queueIndex
+      );
+      if (shuffleBagRef.current.length === 0) {
+        refillShuffleBag(queue.length, queueIndex);
+      }
+      upcomingIdx = shuffleBagRef.current[0] ?? null;
+    } else if (queueIndex + 1 < queue.length) {
+      upcomingIdx = queueIndex + 1;
+    }
+
+    if (upcomingIdx === null || upcomingIdx < 0 || upcomingIdx >= queue.length) return;
+    const nextTrack = queue[upcomingIdx];
     if (!nextTrack) return;
 
     const timer = window.setTimeout(() => {
@@ -814,7 +909,7 @@ export default function App() {
     }, 1500);
 
     return () => window.clearTimeout(timer);
-  }, [connection.mode, isPlaying, isLoadingAudio, queue, queueIndex]);
+  }, [connection.mode, isPlaying, isLoadingAudio, isShuffled, queue, queueIndex, refillShuffleBag]);
 
   // Listen to global media shortcuts, tray actions, and Rust audio track-ended events
   const togglePlayRef = useRef(handleTogglePlay);
