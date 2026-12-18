@@ -418,11 +418,12 @@ export function FullscreenPlayer({
                 </button>
               </div>
 
-              {/* Subtle Volume Bar (mouse wheel ±5%) */}
+              {/* Subtle Volume Bar (mouse wheel ±2%, Shift ±5%) */}
               <div
                 onWheel={(e) => {
                   e.preventDefault();
-                  const delta = e.deltaY < 0 ? 0.05 : -0.05;
+                  const step = e.shiftKey ? 0.05 : 0.02;
+                  const delta = e.deltaY < 0 ? step : -step;
                   onVolumeChange(Math.min(1, Math.max(0, Number((volume + delta).toFixed(2)))));
                 }}
                 className="mt-4 flex items-center gap-2.5 opacity-75 hover:opacity-100 transition"
@@ -438,7 +439,7 @@ export function FullscreenPlayer({
                     <Volume2 className="h-4 w-4" />
                   )}
                 </button>
-                <div className="relative flex h-3 flex-1 items-center">
+                <div className="relative flex h-4 flex-1 items-center">
                   <div className="pointer-events-none absolute left-0 top-1/2 h-[3.5px] w-full -translate-y-1/2 overflow-hidden rounded-full bg-white/18">
                     <div
                       className="h-full rounded-full bg-white/85"
@@ -449,13 +450,16 @@ export function FullscreenPlayer({
                     type="range"
                     min={0}
                     max={1}
-                    step={0.02}
+                    step={0.01}
                     value={volume}
                     onChange={(e) => onVolumeChange(Number(e.target.value))}
                     className="liquid-slider relative z-10 w-full"
                     aria-label={t("player.volumeLabel")}
                   />
                 </div>
+                <span className="w-8 text-right text-[11px] font-medium tabular-nums text-white/55">
+                  {Math.round(volume * 100)}%
+                </span>
               </div>
             </div>
           </div>

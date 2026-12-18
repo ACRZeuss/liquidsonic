@@ -291,9 +291,11 @@ export function FloatingPlayer({
           <div
             onWheel={(e) => {
               e.preventDefault();
-              const delta = e.deltaY < 0 ? 0.05 : -0.05;
+              const step = e.shiftKey ? 0.05 : 0.02;
+              const delta = e.deltaY < 0 ? step : -step;
               onVolumeChange(Math.min(1, Math.max(0, Number((volume + delta).toFixed(2)))));
             }}
+            title={`${t("player.volumeLabel")}: ${Math.round(volume * 100)}%`}
             className="ml-0.5 flex items-center gap-1.5 pl-1"
           >
             <button
@@ -307,7 +309,7 @@ export function FloatingPlayer({
                 <Volume2 className="h-4 w-4" />
               )}
             </button>
-            <div className="group/vol relative flex h-3 w-16 items-center">
+            <div className="group/vol relative flex h-4 w-24 items-center">
               <div className="pointer-events-none absolute left-0 top-1/2 h-[3.5px] w-full -translate-y-1/2 overflow-hidden rounded-full bg-white/22 transition-all group-hover/vol:h-[5px]">
                 <div
                   className="h-full rounded-full bg-white/95"
@@ -318,13 +320,16 @@ export function FloatingPlayer({
                 type="range"
                 min={0}
                 max={1}
-                step={0.02}
+                step={0.01}
                 value={volume}
                 onChange={(e) => onVolumeChange(Number(e.target.value))}
                 className="liquid-slider relative z-10 w-full"
                 aria-label={t("player.volumeLabel")}
               />
             </div>
+            <span className="w-7 text-right text-[10px] font-medium tabular-nums text-white/55">
+              {Math.round(volume * 100)}%
+            </span>
           </div>
 
           <button

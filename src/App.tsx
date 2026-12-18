@@ -1382,14 +1382,16 @@ export default function App() {
           break;
         case "ArrowUp": {
           e.preventDefault();
-          const nextVol = Math.min(1, Number((volume + 0.05).toFixed(2)));
+          const step = e.shiftKey ? 0.05 : 0.02;
+          const nextVol = Math.min(1, Number((volume + step).toFixed(2)));
           if (nextVol > 0) lastNonZeroVolumeRef.current = nextVol;
           handleVolumeChange(nextVol);
           break;
         }
         case "ArrowDown": {
           e.preventDefault();
-          const nextVol = Math.max(0, Number((volume - 0.05).toFixed(2)));
+          const step = e.shiftKey ? 0.05 : 0.02;
+          const nextVol = Math.max(0, Number((volume - step).toFixed(2)));
           if (nextVol > 0) lastNonZeroVolumeRef.current = nextVol;
           handleVolumeChange(nextVol);
           break;

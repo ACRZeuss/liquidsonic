@@ -18,6 +18,18 @@ const INITIAL_BUFFER_BYTES: usize = 64 * 1024;
 /// Keep current track + next preloaded track in memory to stay lightweight on RAM.
 const MAX_CACHED_STREAMS: usize = 2;
 
+/// Maps linear UI slider [0.0..1.0] to a perceptual logarithmic-like gain curve (v^2.8)
+/// so low volume levels (1%–25%) are whisper-quiet and finely controllable.
+#[inline]
+fn perceptual_gain(linear_vol: f32) -> f32 {
+    let v = linear_vol.clamp(0.0, 1.0);
+    if v <= 0.001 {
+        0.0
+    } else {
+        v.powf(2.8)
+    }
+}
+
 struct StreamBuffer {
     data: Vec<u8>,
     content_length: Option<u64>,
@@ -332,7 +344,7 @@ impl RodioSymphoniaBackend {
 
                                         match Sink::try_new(&handle) {
                                             Ok(sink) => {
-                                                sink.set_volume(current_volume);
+                                                sink.set_volume(perceptual_gain(current_volume));
                                                 sink.append(source);
                                                 sink.play();
                                                 active_sink = Some(sink);
@@ -434,7 +446,9 @@ impl RodioSymphoniaBackend {
                                             let seek_succeeded = source.try_seek(target_dur).is_ok();
                                             match Sink::try_new(&handle) {
                                                 Ok(new_sink) => {
-                                                    new_sink.set_volume(current_volume);
+                                                    new_sink.set_volume(perceptual_gain(
+                                                        current_volume,
+                                                    ));
                                                     if seek_succeeded {
                                                         new_sink.append(source);
                                                     } else {
@@ -482,7 +496,7 @@ impl RodioSymphoniaBackend {
                             AudioCommand::SetVolume(vol) => {
                                 current_volume = vol.clamp(0.0, 1.0);
                                 if let Some(sink) = &active_sink {
-                                    sink.set_volume(current_volume);
+                                    sink.set_volume(perceptual_gain(current_volume));
                                 }
                                 if let Ok(mut st) = thread_state.lock() {
                                     st.volume = current_volume;
