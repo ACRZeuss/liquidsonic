@@ -75,8 +75,9 @@ export function FullscreenPlayer({
   const [osFullscreen, setOsFullscreen] = useState(false);
   const [showLyricsPane, setShowLyricsPane] = useState(true);
   const [prevVolume, setPrevVolume] = useState(0.85);
+  const artworkRef = useRef<HTMLDivElement | null>(null);
   const lyricsContainerRef = useRef<HTMLDivElement | null>(null);
-  const activeLineRef = useRef<HTMLButtonElement | null>(null);
+  const activeLineRef = useRef<HTMLElement | null>(null);
 
   const safeDuration = durationSecs > 0 ? durationSecs : currentTrack?.duration ?? 0;
   const progressPercent = safeDuration > 0 ? Math.min(100, (positionSecs / safeDuration) * 100) : 0;
@@ -133,19 +134,41 @@ export function FullscreenPlayer({
     return active;
   }, [structuredLyrics, positionSecs]);
 
-  // Smoothly center the active lyric line vertically inside the lyrics viewport
+  // Align the active lyric line vertically with the exact center of the album artwork
   useEffect(() => {
     if (!isOpen || !showLyricsPane) return;
-    const container = lyricsContainerRef.current;
-    const el = activeLineRef.current;
-    if (!container || !el) return;
 
-    const targetTop = el.offsetTop - container.clientHeight / 2 + el.clientHeight / 2;
-    container.scrollTo({
-      top: Math.max(0, targetTop),
-      behavior: "smooth",
-    });
-  }, [activeLyricIndex, isOpen, showLyricsPane, currentTrack?.id]);
+    const alignToArtworkCenter = (behavior: ScrollBehavior) => {
+      const container = lyricsContainerRef.current;
+      const el = activeLineRef.current;
+      if (!container || !el) return;
+
+      const containerRect = container.getBoundingClientRect();
+      const artworkRect = artworkRef.current?.getBoundingClientRect();
+      const targetScreenY =
+        artworkRect && artworkRect.height > 0
+          ? artworkRect.top + artworkRect.height / 2
+          : containerRect.top + containerRect.height * 0.4;
+
+      const elRect = el.getBoundingClientRect();
+      const elCenterY = elRect.top + elRect.height / 2;
+      const targetScrollTop = container.scrollTop + (elCenterY - targetScreenY);
+
+      container.scrollTo({
+        top: Math.max(0, targetScrollTop),
+        behavior,
+      });
+    };
+
+    const rafId = requestAnimationFrame(() => alignToArtworkCenter("smooth"));
+    const onResize = () => alignToArtworkCenter("auto");
+    window.addEventListener("resize", onResize);
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.removeEventListener("resize", onResize);
+    };
+  }, [activeLyricIndex, isOpen, showLyricsPane, currentTrack?.id, structuredLyrics]);
 
   if (!isOpen) return null;
 
@@ -240,7 +263,7 @@ export function FullscreenPlayer({
           <button
             onClick={handleToggleOsFullscreen}
             title={osFullscreen ? t("player.exitOsFullscreen") : t("player.enterOsFullscreen")}
-            className="flex h-7 w-7 items-center justify-center rounded-lg text-white/65 hover:bg-white/12 hover:text-white transition"
+            className="flex h-7 w-7 items-center justify-center rounded-lg text-white/65 hover:bg-white/15 hover:text-white transition"
           >
             {osFullscreen ? (
               <Minimize2 className="h-3.5 w-3.5" />
@@ -249,19 +272,19 @@ export function FullscreenPlayer({
             )}
           </button>
 
-          <div className="mx-0.5 h-3.5 w-px bg-white/12" />
+          <div className="mx-0.5 h-3.5 w-px bg-white/15" />
 
           <button
             onClick={handleMinimize}
             aria-label={t("common.minimize")}
-            className="flex h-7 w-7 items-center justify-center rounded-lg text-white/65 hover:bg-white/12 hover:text-white transition"
+            className="flex h-7 w-7 items-center justify-center rounded-lg text-white/65 hover:bg-white/15 hover:text-white transition"
           >
             <Minus className="h-3.5 w-3.5" />
           </button>
           <button
             onClick={handleToggleMaximize}
             aria-label={t("common.maximize")}
-            className="flex h-7 w-7 items-center justify-center rounded-lg text-white/65 hover:bg-white/12 hover:text-white transition"
+            className="flex h-7 w-7 items-center justify-center rounded-lg text-white/65 hover:bg-white/15 hover:text-white transition"
           >
             <Square className="h-3 w-3" />
           </button>
@@ -290,6 +313,7 @@ export function FullscreenPlayer({
           >
             <div className="w-full max-w-[360px]">
               <div
+                ref={artworkRef}
                 className={`relative aspect-square w-full overflow-hidden rounded-2xl border border-white/15 bg-white/10 shadow-[0_32px_70px_-14px_rgba(0,0,0,0.75)] transition-transform duration-700 ${
                   isPlaying ? "scale-100" : "scale-[0.95] opacity-90"
                 }`}
@@ -313,7 +337,7 @@ export function FullscreenPlayer({
                     {currentTrack ? currentTrack.title : t("player.noTrackSelected")}
                   </h1>
                   {badge && (
-                    <span className="shrink-0 rounded-md border border-white/20 bg-white/12 px-1.5 py-0.5 text-[10px] font-bold tracking-wider text-white/85">
+                    <span className="shrink-0 rounded-md border border-white/20 bg-white/15 px-1.5 py-0.5 text-[10px] font-bold tracking-wider text-white/85">
                       {badge}
                     </span>
                   )}
@@ -367,7 +391,7 @@ export function FullscreenPlayer({
                   title={t("player.shuffle")}
                   className={`flex h-9 w-9 items-center justify-center rounded-full transition ${
                     isShuffled
-                      ? "bg-white/18 text-white"
+                      ? "bg-white/20 text-white"
                       : "text-white/45 hover:bg-white/10 hover:text-white"
                   }`}
                 >
@@ -378,7 +402,7 @@ export function FullscreenPlayer({
                   <button
                     onClick={onPrevious}
                     title={t("player.previous")}
-                    className="flex h-10 w-10 items-center justify-center rounded-full text-white/80 hover:bg-white/12 hover:text-white active:scale-90 transition"
+                    className="flex h-10 w-10 items-center justify-center rounded-full text-white/80 hover:bg-white/15 hover:text-white active:scale-90 transition"
                   >
                     <SkipBack className="h-5 w-5 fill-current" />
                   </button>
@@ -400,7 +424,7 @@ export function FullscreenPlayer({
                   <button
                     onClick={onNext}
                     title={t("player.next")}
-                    className="flex h-10 w-10 items-center justify-center rounded-full text-white/80 hover:bg-white/12 hover:text-white active:scale-90 transition"
+                    className="flex h-10 w-10 items-center justify-center rounded-full text-white/80 hover:bg-white/15 hover:text-white active:scale-90 transition"
                   >
                     <SkipForward className="h-5 w-5 fill-current" />
                   </button>
@@ -411,7 +435,7 @@ export function FullscreenPlayer({
                   title={t("player.repeat", { mode: repeatMode })}
                   className={`flex h-9 w-9 items-center justify-center rounded-full transition ${
                     repeatMode !== "off"
-                      ? "bg-white/18 text-white"
+                      ? "bg-white/20 text-white"
                       : "text-white/45 hover:bg-white/10 hover:text-white"
                   }`}
                 >
@@ -480,11 +504,16 @@ export function FullscreenPlayer({
               ) : lines.length > 0 ? (
                 <div
                   ref={lyricsContainerRef}
-                  className="lyrics-fade-mask no-scrollbar relative h-[82vh] overflow-y-auto px-6 py-[38vh]"
+                  className="lyrics-fade-mask no-scrollbar relative h-[86vh] overflow-y-auto px-6 pt-[38vh] pb-[56vh]"
                 >
                   <div className="flex flex-col gap-7">
                     {isBeforeFirstLine && (
-                      <div className="flex items-center gap-2 text-white drop-shadow-[0_0_18px_rgba(255,255,255,0.65)] animate-pulse">
+                      <div
+                        ref={(node) => {
+                          activeLineRef.current = node;
+                        }}
+                        className="flex items-center gap-2 text-white drop-shadow-[0_0_18px_rgba(255,255,255,0.65)] animate-pulse"
+                      >
                         <Music className="h-8 w-8" />
                       </div>
                     )}
@@ -499,7 +528,13 @@ export function FullscreenPlayer({
                       return (
                         <button
                           key={`${idx}-${line.startMs ?? "plain"}`}
-                          ref={isActive ? activeLineRef : null}
+                          ref={
+                            isActive
+                              ? (node) => {
+                                  activeLineRef.current = node;
+                                }
+                              : undefined
+                          }
                           type="button"
                           onClick={() => {
                             if (typeof line.startMs === "number") {
@@ -512,11 +547,11 @@ export function FullscreenPlayer({
                               : "cursor-default"
                           } ${
                             isActive
-                              ? "text-white scale-[1.03] opacity-100 drop-shadow-[0_4px_26px_rgba(255,255,255,0.32)]"
+                              ? "text-white scale-[1.03] opacity-100 drop-shadow-[0_4px_26px_rgba(255,255,255,0.34)]"
                               : isSynced
                                 ? isPast
-                                  ? "text-white/30 hover:text-white/75 hover:underline underline-offset-4 decoration-white/40"
-                                  : "text-white/60 hover:text-white/90 hover:underline underline-offset-4 decoration-white/50"
+                                  ? "text-white/25 hover:text-white/75 hover:underline underline-offset-4 decoration-white/40"
+                                  : "text-white/60 hover:text-white/95 hover:underline underline-offset-4 decoration-white/50"
                                 : "text-white/75"
                           }`}
                         >
