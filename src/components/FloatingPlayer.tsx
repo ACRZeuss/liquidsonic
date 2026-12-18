@@ -187,8 +187,17 @@ export function FloatingPlayer({
               )}
             </div>
 
-            {/* Interactive Slim Progress Bar */}
-            <div className="group/prog flex items-center gap-2">
+            {/* Interactive Slim Progress Bar (supports mouse wheel ±5s scrubbing) */}
+            <div
+              onWheel={(e) => {
+                if (!currentTrack) return;
+                e.preventDefault();
+                const delta = e.deltaY < 0 ? 5 : -5;
+                const next = Math.min(safeDuration, Math.max(0, positionSecs + delta));
+                onSeek(next);
+              }}
+              className="group/prog flex items-center gap-2"
+            >
               <span className="w-7 text-[10px] font-medium tabular-nums text-white/60">
                 {formatTime(positionSecs)}
               </span>
@@ -279,7 +288,14 @@ export function FloatingPlayer({
             <ListMusic className="h-4 w-4" />
           </button>
 
-          <div className="ml-0.5 flex items-center gap-1.5 pl-1">
+          <div
+            onWheel={(e) => {
+              e.preventDefault();
+              const delta = e.deltaY < 0 ? 0.05 : -0.05;
+              onVolumeChange(Math.min(1, Math.max(0, Number((volume + delta).toFixed(2)))));
+            }}
+            className="ml-0.5 flex items-center gap-1.5 pl-1"
+          >
             <button
               onClick={handleToggleMute}
               title={volume === 0 ? t("player.unmute") : t("player.mute")}

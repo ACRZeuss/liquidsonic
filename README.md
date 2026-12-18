@@ -73,13 +73,23 @@ The installer is generated under `src-tauri/target/release/bundle/nsis/` and the
 
 ---
 
-## Keyboard Shortcuts
+## Keyboard & Mouse Controls
 
-| Shortcut | Action |
+| Control | Action |
 | --- | --- |
-| `F5` / `Ctrl+R` | Refresh playlists, albums, songs & cover art from the server without stopping playback |
-| `F11` | Toggle native OS fullscreen inside the Fullscreen Player |
-| `Esc` | Exit the Fullscreen Player |
+| `Space` / `K` | Play / Pause |
+| `←` / `→` or `J` / `L` | Seek backward / forward 5s (`Shift` for 15s) |
+| `Ctrl+←` / `Ctrl+→` or `P` / `N` | Previous / Next track |
+| `↑` / `↓` / `M` | Volume up / down / Mute |
+| `S` / `R` | Toggle Shuffle / Cycle Repeat |
+| `Ctrl+K` / `/` | Focus quick search |
+| `Alt+←` / `Alt+→` or Mouse 4 / 5 | Navigate Back / Forward in view history |
+| `F` / `F11` / `Esc` | Fullscreen Player / Native OS Fullscreen / Close overlay |
+| `Q` / `Y` / `?` | Toggle Queue / Lyrics / Shortcuts Guide |
+| `F5` / `Ctrl+R` | Refresh playlists, albums, songs & cover art without stopping playback |
+| Mouse Wheel on Volume / Progress | Adjust volume (±5%) or scrub playback (±5s) |
+| Right-Click / Middle-Click on Track | Context menu (Play Now / Play Next / Queue) or instant Add to Queue |
+| Double-Click Titlebar | Maximize / Restore window |
 | Media Keys | Global Play/Pause, Next Track, and Previous Track control |
 
 ---

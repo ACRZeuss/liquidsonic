@@ -1,4 +1,5 @@
-import { Clock, ListPlus, Music2, Pause, Play } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Clock, ListEnd, ListPlus, Music2, Pause, Play } from "lucide-react";
 import { useI18n } from "../i18n/I18nContext";
 import type { Track } from "../types/music";
 import { formatAddedDate, formatAudioBadge, formatTime } from "../utils/format";
@@ -10,7 +11,15 @@ interface TrackTableProps {
   coverMap: Record<string, string>;
   showAddedDate?: boolean;
   onPlayTrack: (track: Track, index: number) => void;
+  onPlayNext?: (track: Track) => void;
   onAddToQueue: (track: Track) => void;
+}
+
+interface ContextMenuState {
+  x: number;
+  y: number;
+  track: Track;
+  index: number;
 }
 
 export function TrackTable({
@@ -20,9 +29,27 @@ export function TrackTable({
   coverMap,
   showAddedDate = false,
   onPlayTrack,
+  onPlayNext,
   onAddToQueue,
 }: TrackTableProps) {
   const { locale, t } = useI18n();
+  const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
+
+  useEffect(() => {
+    if (!contextMenu) return;
+    const close = () => setContextMenu(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") close();
+    };
+    window.addEventListener("click", close);
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("click", close);
+      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [contextMenu]);
 
   const resolveCover = (coverArt?: string | null) => {
     if (!coverArt) return null;
@@ -40,7 +67,7 @@ export function TrackTable({
   }
 
   return (
-    <div className="flex flex-col gap-1">
+    <div className="relative flex flex-col gap-1">
       {/* Header Row */}
       <div
         className={`grid items-center gap-4 px-4 pb-2 text-[11px] font-semibold uppercase tracking-wider text-white/45 border-b border-white/[0.08] ${
@@ -72,6 +99,25 @@ export function TrackTable({
               key={`${track.id}-${idx}`}
               onDoubleClick={() => onPlayTrack(track, idx)}
               onClick={() => onPlayTrack(track, idx)}
+              onAuxClick={(e) => {
+                // Middle mouse button instantly adds track to queue
+                if (e.button === 1) {
+                  e.preventDefault();
+                  onAddToQueue(track);
+                }
+              }}
+              onMouseDown={(e) => {
+                // Prevent auto-scroll wheel icon on Windows when middle-clicking a row
+                if (e.button === 1) e.preventDefault();
+              }}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                const menuW = 200;
+                const menuH = 140;
+                const x = Math.min(e.clientX, window.innerWidth - menuW - 12);
+                const y = Math.min(e.clientY, window.innerHeight - menuH - 12);
+                setContextMenu({ x, y, track, index: idx });
+              }}
               className={`group grid cursor-pointer items-center gap-4 rounded-xl px-4 py-2.5 transition ${
                 showAddedDate
                   ? "grid-cols-[minmax(0,2fr)_minmax(0,1.1fr)_minmax(0,1.1fr)_96px_84px]"
@@ -97,7 +143,6 @@ export function TrackTable({
                     </div>
                   )}
 
-                  {/* Equalizer overlay on active playing track */}
                   {isCurrent && isPlaying ? (
                     <div className="absolute inset-0 flex items-center justify-center gap-[3px] bg-black/50 backdrop-blur-[2px]">
                       <span className="h-3.5 w-[3px] origin-bottom rounded-full bg-white animate-eq-1" />
@@ -174,6 +219,54 @@ export function TrackTable({
           );
         })}
       </div>
+
+      {/* Liquid Glass Right-Click Context Menu */}
+      {contextMenu && (
+        <div
+          style={{ left: contextMenu.x, top: contextMenu.y }}
+          onClick={(e) => e.stopPropagation()}
+          className="glass-floating fixed z-50 w-52 rounded-2xl p-1.5 text-xs text-white"
+        >
+          <div className="truncate border-b border-white/10 px-2.5 py-1.5 text-[11px] font-semibold text-white/60">
+            {contextMenu.track.title}
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              onPlayTrack(contextMenu.track, contextMenu.index);
+              setContextMenu(null);
+            }}
+            className="mt-1 flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left hover:bg-white/15 transition"
+          >
+            <Play className="h-3.5 w-3.5 fill-current" />
+            <span>{t("context.playNow")}</span>
+          </button>
+          {onPlayNext && (
+            <button
+              type="button"
+              onClick={() => {
+                onPlayNext(contextMenu.track);
+                setContextMenu(null);
+              }}
+              className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left hover:bg-white/15 transition"
+            >
+              <ListEnd className="h-3.5 w-3.5" />
+              <span>{t("context.playNext")}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              onAddToQueue(contextMenu.track);
+              setContextMenu(null);
+            }}
+            className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left hover:bg-white/15 transition"
+          >
+            <ListPlus className="h-3.5 w-3.5" />
+            <span>{t("context.addToQueue")}</span>
+          </button>
+        </div>
+      )}
     </div>
   );
 }

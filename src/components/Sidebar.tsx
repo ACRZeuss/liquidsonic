@@ -1,3 +1,4 @@
+import type { RefObject } from "react";
 import {
   Clock,
   Compass,
@@ -23,6 +24,7 @@ interface SidebarProps {
   pinnedIds: string[];
   coverMap: Record<string, string>;
   searchQuery: string;
+  searchInputRef?: RefObject<HTMLInputElement>;
   connection: ConnectionState;
   onSearchChange: (q: string) => void;
   onSelectNav: (nav: NavSection) => void;
@@ -37,6 +39,7 @@ export function Sidebar({
   pinnedIds,
   coverMap,
   searchQuery,
+  searchInputRef,
   connection,
   onSearchChange,
   onSelectNav,
@@ -88,6 +91,7 @@ export function Sidebar({
         <div className="relative">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-white/45" />
           <input
+            ref={searchInputRef}
             type="text"
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}

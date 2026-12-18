@@ -319,8 +319,17 @@ export function FullscreenPlayer({
                 </p>
               </div>
 
-              {/* Slim Interactive Progress Bar */}
-              <div className="group/fprog mt-5 flex flex-col gap-1.5">
+              {/* Slim Interactive Progress Bar (mouse wheel ±5s) */}
+              <div
+                onWheel={(e) => {
+                  if (!currentTrack) return;
+                  e.preventDefault();
+                  const delta = e.deltaY < 0 ? 5 : -5;
+                  const next = Math.min(safeDuration, Math.max(0, positionSecs + delta));
+                  onSeek(next);
+                }}
+                className="group/fprog mt-5 flex flex-col gap-1.5"
+              >
                 <div className="relative flex h-3 w-full items-center">
                   <div className="pointer-events-none absolute left-0 top-1/2 h-[4px] w-full -translate-y-1/2 overflow-hidden rounded-full bg-white/18 transition-all group-hover/fprog:h-[6px]">
                     <div
@@ -409,8 +418,15 @@ export function FullscreenPlayer({
                 </button>
               </div>
 
-              {/* Subtle Volume Bar */}
-              <div className="mt-4 flex items-center gap-2.5 opacity-75 hover:opacity-100 transition">
+              {/* Subtle Volume Bar (mouse wheel ±5%) */}
+              <div
+                onWheel={(e) => {
+                  e.preventDefault();
+                  const delta = e.deltaY < 0 ? 0.05 : -0.05;
+                  onVolumeChange(Math.min(1, Math.max(0, Number((volume + delta).toFixed(2)))));
+                }}
+                className="mt-4 flex items-center gap-2.5 opacity-75 hover:opacity-100 transition"
+              >
                 <button
                   onClick={handleToggleMute}
                   className="text-white/70 hover:text-white transition"

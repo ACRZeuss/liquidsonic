@@ -1,8 +1,11 @@
 import { useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
+  ChevronLeft,
+  ChevronRight,
   Disc,
   Globe,
+  Keyboard,
   Maximize2,
   Minimize2,
   Minus,
@@ -19,7 +22,12 @@ interface TitlebarProps {
   connection: ConnectionState;
   discordStatus: DiscordRpcStatus;
   isRefreshing: boolean;
+  canGoBack: boolean;
+  canGoForward: boolean;
+  onGoBack: () => void;
+  onGoForward: () => void;
   onRefresh: () => void;
+  onOpenShortcuts: () => void;
   onOpenLogin: (initialTab?: "server" | "discord") => void;
 }
 
@@ -27,7 +35,12 @@ export function Titlebar({
   connection,
   discordStatus,
   isRefreshing,
+  canGoBack,
+  canGoForward,
+  onGoBack,
+  onGoForward,
   onRefresh,
+  onOpenShortcuts,
   onOpenLogin,
 }: TitlebarProps) {
   const { locale, toggleLocale, t } = useI18n();
@@ -60,10 +73,35 @@ export function Titlebar({
   return (
     <header
       data-tauri-drag-region
+      onDoubleClick={(e) => {
+        if ((e.target as HTMLElement).closest("button")) return;
+        handleToggleMaximize();
+      }}
       className="relative z-30 flex h-11 shrink-0 items-center justify-between px-4 border-b border-white/[0.06] bg-white/[0.02] backdrop-blur-md"
     >
-      {/* Left draggable space + Server, Discord RPC & Refresh pills */}
+      {/* Left: History Back/Forward + Server, Discord RPC & Refresh pills */}
       <div data-tauri-drag-region className="flex items-center gap-2">
+        <div className="flex items-center gap-0.5 rounded-full border border-white/10 bg-white/[0.05] p-0.5">
+          <button
+            onClick={onGoBack}
+            disabled={!canGoBack}
+            title={t("titlebar.back")}
+            aria-label={t("titlebar.back")}
+            className="flex h-6 w-6 items-center justify-center rounded-full text-white/75 hover:bg-white/12 hover:text-white disabled:opacity-30 disabled:hover:bg-transparent transition"
+          >
+            <ChevronLeft className="h-3.5 w-3.5" />
+          </button>
+          <button
+            onClick={onGoForward}
+            disabled={!canGoForward}
+            title={t("titlebar.forward")}
+            aria-label={t("titlebar.forward")}
+            className="flex h-6 w-6 items-center justify-center rounded-full text-white/75 hover:bg-white/12 hover:text-white disabled:opacity-30 disabled:hover:bg-transparent transition"
+          >
+            <ChevronRight className="h-3.5 w-3.5" />
+          </button>
+        </div>
+
         <button
           onClick={() => onOpenLogin("server")}
           className="flex items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.08] px-2.5 py-1 text-[11px] font-medium text-white/80 hover:bg-white/15 hover:text-white transition"
@@ -128,8 +166,17 @@ export function Titlebar({
         LiquidSonic
       </div>
 
-      {/* Right language switch + minimal window controls */}
+      {/* Right shortcuts + language switch + minimal window controls */}
       <div className="flex items-center gap-1.5">
+        <button
+          onClick={onOpenShortcuts}
+          title={t("titlebar.shortcuts")}
+          aria-label={t("titlebar.shortcuts")}
+          className="flex h-7 w-7 items-center justify-center rounded-lg text-white/60 hover:bg-white/12 hover:text-white transition"
+        >
+          <Keyboard className="h-3.5 w-3.5" />
+        </button>
+
         <button
           onClick={toggleLocale}
           title={t("titlebar.switchLanguage")}

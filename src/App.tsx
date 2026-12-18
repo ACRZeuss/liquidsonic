@@ -7,6 +7,7 @@ import { FullscreenPlayer } from "./components/FullscreenPlayer";
 import { LoginModal } from "./components/LoginModal";
 import { PlaylistHero } from "./components/PlaylistHero";
 import { QueueLyricsDrawer } from "./components/QueueLyricsDrawer";
+import { ShortcutsModal } from "./components/ShortcutsModal";
 import { Sidebar } from "./components/Sidebar";
 import { Titlebar } from "./components/Titlebar";
 import { TrackTable } from "./components/TrackTable";
@@ -208,12 +209,38 @@ export default function App() {
   // Overlays & toast feedback
   const [activeDrawer, setActiveDrawer] = useState<"queue" | "lyrics" | null>(null);
   const [isFullscreenPlayer, setIsFullscreenPlayer] = useState(false);
+  const [showShortcutsModal, setShowShortcutsModal] = useState(false);
   const [structuredLyrics, setStructuredLyrics] = useState<StructuredLyrics | null>(null);
   const [lyrics, setLyrics] = useState<string | null>(null);
   const [loadingLyrics, setLoadingLyrics] = useState(false);
   const [justAddedToQueue, setJustAddedToQueue] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const lastNonZeroVolumeRef = useRef<number>(0.85);
+
+  // Navigation history for Mouse 4/5, Alt+Left/Right, and Titlebar Back/Forward buttons
+  type NavHistoryEntry =
+    | { nav: Exclude<NavSection, "playlist" | "album" | "artists"> }
+    | { nav: "artists"; artist?: ArtistSummary | null }
+    | { nav: "playlist"; playlistId: string }
+    | { nav: "album"; album: AlbumSummary };
+
+  const [navHistory, setNavHistory] = useState<NavHistoryEntry[]>([{ nav: "home" }]);
+  const [navHistoryIndex, setNavHistoryIndex] = useState<number>(0);
+
+  const pushNavHistory = useCallback((entry: NavHistoryEntry) => {
+    setNavHistory((prev) => {
+      const truncated = prev.slice(0, navHistoryIndex + 1);
+      const current = truncated[truncated.length - 1];
+      if (JSON.stringify(current) === JSON.stringify(entry)) {
+        return truncated;
+      }
+      const next = [...truncated, entry].slice(-40);
+      setNavHistoryIndex(next.length - 1);
+      return next;
+    });
+  }, [navHistoryIndex]);
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -924,95 +951,162 @@ export default function App() {
   }, [searchQuery, connection.mode]);
 
   // Selection handlers
-  const handleSelectPlaylist = async (id: string) => {
-    setSelectedPlaylistId(id);
-    setActiveNav("playlist");
-    if (connection.mode === "connected" && isTauriRuntime()) {
-      try {
-        const detail = await api.getPlaylist(id);
+  const handleSelectPlaylist = useCallback(
+    async (id: string, recordHistory = true) => {
+      if (recordHistory) {
+        pushNavHistory({ nav: "playlist", playlistId: id });
+      }
+      setSelectedPlaylistId(id);
+      setActiveNav("playlist");
+      if (connection.mode === "connected" && isTauriRuntime()) {
+        try {
+          const detail = await api.getPlaylist(id);
+          setActiveCollection({
+            kind: "playlist",
+            id: detail.playlist.id,
+            title: detail.playlist.name,
+            subtitle: detail.playlist.owner
+              ? `${detail.playlist.owner} • ${t("common.playlist")}`
+              : t("common.playlist"),
+            meta: `${t("sidebar.songCount", { count: detail.tracks.length })} • ${formatTotalDuration(detail.playlist.duration, locale)}`,
+            description: detail.playlist.comment ?? t("hero.playlistDescFallback"),
+            coverArt: detail.playlist.coverArt ?? detail.tracks[0]?.coverArt,
+            tracks: detail.tracks,
+          });
+        } catch (err) {
+          setAudioError(String(err));
+        }
+      } else {
+        const detail = getMockPlaylistDetail(id);
         setActiveCollection({
           kind: "playlist",
           id: detail.playlist.id,
           title: detail.playlist.name,
-          subtitle: detail.playlist.owner
-            ? `${detail.playlist.owner} • ${t("common.playlist")}`
-            : t("common.playlist"),
+          subtitle: detail.playlist.genre ?? detail.playlist.owner ?? "LiquidSonic",
           meta: `${t("sidebar.songCount", { count: detail.tracks.length })} • ${formatTotalDuration(detail.playlist.duration, locale)}`,
-          description: detail.playlist.comment ?? t("hero.playlistDescFallback"),
-          coverArt: detail.playlist.coverArt ?? detail.tracks[0]?.coverArt,
+          description: detail.playlist.comment ?? "",
+          coverArt: detail.playlist.coverArt,
           tracks: detail.tracks,
         });
-      } catch (err) {
-        setAudioError(String(err));
       }
-    } else {
-      const detail = getMockPlaylistDetail(id);
-      setActiveCollection({
-        kind: "playlist",
-        id: detail.playlist.id,
-        title: detail.playlist.name,
-        subtitle: detail.playlist.genre ?? detail.playlist.owner ?? "LiquidSonic",
-        meta: `${t("sidebar.songCount", { count: detail.tracks.length })} • ${formatTotalDuration(detail.playlist.duration, locale)}`,
-        description: detail.playlist.comment ?? "",
-        coverArt: detail.playlist.coverArt,
-        tracks: detail.tracks,
-      });
-    }
-  };
+    },
+    [connection.mode, locale, pushNavHistory, t]
+  );
 
-  const handleSelectAlbum = async (album: AlbumSummary) => {
-    setSelectedPlaylistId(null);
-    setActiveNav("album");
-    if (connection.mode === "connected" && isTauriRuntime()) {
-      try {
-        const detail = await api.getAlbum(album.id);
+  const handleSelectAlbum = useCallback(
+    async (album: AlbumSummary, recordHistory = true) => {
+      if (recordHistory) {
+        pushNavHistory({ nav: "album", album });
+      }
+      setSelectedPlaylistId(null);
+      setActiveNav("album");
+      if (connection.mode === "connected" && isTauriRuntime()) {
+        try {
+          const detail = await api.getAlbum(album.id);
+          setActiveCollection({
+            kind: "album",
+            id: detail.album.id,
+            title: detail.album.name,
+            subtitle: `${detail.album.artist}${detail.album.genre ? ` • ${detail.album.genre}` : ""}`,
+            meta: `${t("sidebar.songCount", { count: detail.tracks.length })} • ${formatTotalDuration(detail.album.duration, locale)}${detail.album.year ? ` • ${detail.album.year}` : ""}`,
+            description: t("hero.albumDescFallback", { artist: detail.album.artist }),
+            coverArt: detail.album.coverArt,
+            tracks: detail.tracks,
+          });
+        } catch (err) {
+          setAudioError(String(err));
+        }
+      } else {
+        const albumTracks = MOCK_TRACKS.filter((tItem) => tItem.albumId === album.id);
         setActiveCollection({
           kind: "album",
-          id: detail.album.id,
-          title: detail.album.name,
-          subtitle: `${detail.album.artist}${detail.album.genre ? ` • ${detail.album.genre}` : ""}`,
-          meta: `${t("sidebar.songCount", { count: detail.tracks.length })} • ${formatTotalDuration(detail.album.duration, locale)}${detail.album.year ? ` • ${detail.album.year}` : ""}`,
-          description: t("hero.albumDescFallback", { artist: detail.album.artist }),
-          coverArt: detail.album.coverArt,
-          tracks: detail.tracks,
+          id: album.id,
+          title: album.name,
+          subtitle: `${album.artist}${album.genre ? ` • ${album.genre}` : ""}`,
+          meta: `${t("sidebar.songCount", { count: albumTracks.length })} • ${formatTotalDuration(album.duration, locale)}${album.year ? ` • ${album.year}` : ""}`,
+          description: t("hero.albumDescFallback", { artist: album.artist }),
+          coverArt: album.coverArt,
+          tracks: albumTracks.length > 0 ? albumTracks : MOCK_TRACKS.slice(0, 4),
         });
-      } catch (err) {
-        setAudioError(String(err));
       }
-    } else {
-      const albumTracks = MOCK_TRACKS.filter((tItem) => tItem.albumId === album.id);
-      setActiveCollection({
-        kind: "album",
-        id: album.id,
-        title: album.name,
-        subtitle: `${album.artist}${album.genre ? ` • ${album.genre}` : ""}`,
-        meta: `${t("sidebar.songCount", { count: albumTracks.length })} • ${formatTotalDuration(album.duration, locale)}${album.year ? ` • ${album.year}` : ""}`,
-        description: t("hero.albumDescFallback", { artist: album.artist }),
-        coverArt: album.coverArt,
-        tracks: albumTracks.length > 0 ? albumTracks : MOCK_TRACKS.slice(0, 4),
-      });
-    }
-  };
+    },
+    [connection.mode, locale, pushNavHistory, t]
+  );
 
-  const handleSelectArtist = async (artist: ArtistSummary) => {
-    setActiveNav("artists");
-    if (connection.mode === "connected" && isTauriRuntime()) {
-      try {
-        const artistAlbums = await api.getArtistAlbums(artist.id);
-        setSelectedArtist({ artist, albums: artistAlbums });
-      } catch {
+  const handleSelectArtist = useCallback(
+    async (artist: ArtistSummary, recordHistory = true) => {
+      if (recordHistory) {
+        pushNavHistory({ nav: "artists", artist });
+      }
+      setActiveNav("artists");
+      if (connection.mode === "connected" && isTauriRuntime()) {
+        try {
+          const artistAlbums = await api.getArtistAlbums(artist.id);
+          setSelectedArtist({ artist, albums: artistAlbums });
+        } catch {
+          setSelectedArtist({
+            artist,
+            albums: albums.filter((a) => a.artist === artist.name),
+          });
+        }
+      } else {
         setSelectedArtist({
           artist,
-          albums: albums.filter((a) => a.artist === artist.name),
+          albums: MOCK_ALBUMS.filter((a) => a.artist === artist.name),
         });
       }
-    } else {
-      setSelectedArtist({
-        artist,
-        albums: MOCK_ALBUMS.filter((a) => a.artist === artist.name),
-      });
-    }
-  };
+    },
+    [albums, connection.mode, pushNavHistory]
+  );
+
+  const navigateToSection = useCallback(
+    (nav: NavSection, recordHistory = true) => {
+      setActiveNav(nav);
+      if (nav !== "artists") setSelectedArtist(null);
+      if (nav !== "playlist") setSelectedPlaylistId(null);
+      if (nav !== "search") setSearchQuery("");
+      if (recordHistory && nav !== "playlist" && nav !== "album") {
+        if (nav === "artists") {
+          pushNavHistory({ nav: "artists", artist: null });
+        } else {
+          pushNavHistory({ nav });
+        }
+      }
+    },
+    [pushNavHistory]
+  );
+
+  const applyHistoryEntry = useCallback(
+    (entry: NavHistoryEntry) => {
+      if (entry.nav === "playlist") {
+        handleSelectPlaylist(entry.playlistId, false);
+      } else if (entry.nav === "album") {
+        handleSelectAlbum(entry.album, false);
+      } else if (entry.nav === "artists" && entry.artist) {
+        handleSelectArtist(entry.artist, false);
+      } else {
+        navigateToSection(entry.nav, false);
+      }
+    },
+    [handleSelectAlbum, handleSelectArtist, handleSelectPlaylist, navigateToSection]
+  );
+
+  const canGoBack = navHistoryIndex > 0;
+  const canGoForward = navHistoryIndex < navHistory.length - 1;
+
+  const handleGoBack = useCallback(() => {
+    if (navHistoryIndex <= 0) return;
+    const nextIdx = navHistoryIndex - 1;
+    setNavHistoryIndex(nextIdx);
+    applyHistoryEntry(navHistory[nextIdx]);
+  }, [applyHistoryEntry, navHistory, navHistoryIndex]);
+
+  const handleGoForward = useCallback(() => {
+    if (navHistoryIndex >= navHistory.length - 1) return;
+    const nextIdx = navHistoryIndex + 1;
+    setNavHistoryIndex(nextIdx);
+    applyHistoryEntry(navHistory[nextIdx]);
+  }, [applyHistoryEntry, navHistory, navHistoryIndex]);
 
   const handleConnectServer = async (
     serverUrl: string,
@@ -1170,17 +1264,230 @@ export default function App() {
     }
   }, [isRefreshing, connection.mode, activeNav, activeCollection, searchQuery, showToast, allSongs.length, locale, t]);
 
-  // Intercept F5 / Ctrl+R to refresh Navidrome library instead of reloading the whole WebView
+  // Global keyboard shortcuts & mouse Back/Forward side-button navigation
   useEffect(() => {
+    const isTypingTarget = (target: EventTarget | null) => {
+      if (!(target instanceof HTMLElement)) return false;
+      const tag = target.tagName;
+      return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable;
+    };
+
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "F5" || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "r")) {
+      const key = e.key;
+      const lower = key.toLowerCase();
+      const mod = e.ctrlKey || e.metaKey;
+
+      // Always allow F5 / Ctrl+R library refresh
+      if (key === "F5" || (mod && lower === "r")) {
         e.preventDefault();
         handleRefreshLibrary();
+        return;
+      }
+
+      // Always allow Ctrl+K to focus Search
+      if (mod && lower === "k") {
+        e.preventDefault();
+        setIsFullscreenPlayer(false);
+        setShowShortcutsModal(false);
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+        return;
+      }
+
+      // Escape closes active modal/drawer (FullscreenPlayer handles its own Escape)
+      if (key === "Escape") {
+        if (showShortcutsModal) {
+          e.preventDefault();
+          setShowShortcutsModal(false);
+          return;
+        }
+        if (showLoginModal) {
+          e.preventDefault();
+          setShowLoginModal(false);
+          return;
+        }
+        if (activeDrawer) {
+          e.preventDefault();
+          setActiveDrawer(null);
+          return;
+        }
+        if (isTypingTarget(e.target)) {
+          (e.target as HTMLElement).blur();
+        }
+        return;
+      }
+
+      // Ignore all other shortcuts while typing in inputs or inside LoginModal
+      if (isTypingTarget(e.target) || showLoginModal) return;
+
+      // Alt + Left / Right -> Navigation History Back / Forward
+      if (e.altKey && key === "ArrowLeft") {
+        e.preventDefault();
+        handleGoBack();
+        return;
+      }
+      if (e.altKey && key === "ArrowRight") {
+        e.preventDefault();
+        handleGoForward();
+        return;
+      }
+
+      // Ctrl + Left / Right -> Previous / Next Track
+      if (mod && key === "ArrowRight") {
+        e.preventDefault();
+        handleNext();
+        return;
+      }
+      if (mod && key === "ArrowLeft") {
+        e.preventDefault();
+        handlePrevious();
+        return;
+      }
+
+      if (mod || e.altKey) return;
+
+      switch (key) {
+        case " ":
+        case "k":
+        case "K":
+          e.preventDefault();
+          handleTogglePlay();
+          break;
+        case "ArrowRight":
+        case "l":
+        case "L": {
+          e.preventDefault();
+          const step = e.shiftKey ? 15 : 5;
+          const dur = durationSecs > 0 ? durationSecs : currentTrack?.duration ?? 0;
+          if (dur > 0) handleSeek(Math.min(dur, positionRef.current + step));
+          break;
+        }
+        case "ArrowLeft":
+        case "j":
+        case "J": {
+          e.preventDefault();
+          const step = e.shiftKey ? 15 : 5;
+          handleSeek(Math.max(0, positionRef.current - step));
+          break;
+        }
+        case "n":
+        case "N":
+          e.preventDefault();
+          handleNext();
+          break;
+        case "p":
+        case "P":
+          e.preventDefault();
+          handlePrevious();
+          break;
+        case "ArrowUp": {
+          e.preventDefault();
+          const nextVol = Math.min(1, Number((volume + 0.05).toFixed(2)));
+          if (nextVol > 0) lastNonZeroVolumeRef.current = nextVol;
+          handleVolumeChange(nextVol);
+          break;
+        }
+        case "ArrowDown": {
+          e.preventDefault();
+          const nextVol = Math.max(0, Number((volume - 0.05).toFixed(2)));
+          if (nextVol > 0) lastNonZeroVolumeRef.current = nextVol;
+          handleVolumeChange(nextVol);
+          break;
+        }
+        case "m":
+        case "M":
+          e.preventDefault();
+          if (volume > 0) {
+            lastNonZeroVolumeRef.current = volume;
+            handleVolumeChange(0);
+          } else {
+            handleVolumeChange(
+              lastNonZeroVolumeRef.current > 0.05 ? lastNonZeroVolumeRef.current : 0.8
+            );
+          }
+          break;
+        case "s":
+        case "S":
+          e.preventDefault();
+          setIsShuffled((prev) => !prev);
+          break;
+        case "r":
+        case "R":
+          e.preventDefault();
+          setRepeatMode((prev) => (prev === "off" ? "all" : prev === "all" ? "one" : "off"));
+          break;
+        case "f":
+        case "F":
+          e.preventDefault();
+          setActiveDrawer(null);
+          setIsFullscreenPlayer((prev) => !prev);
+          break;
+        case "q":
+        case "Q":
+          e.preventDefault();
+          setIsFullscreenPlayer(false);
+          setActiveDrawer((prev) => (prev === "queue" ? null : "queue"));
+          break;
+        case "y":
+        case "Y":
+          e.preventDefault();
+          setIsFullscreenPlayer(false);
+          setActiveDrawer((prev) => (prev === "lyrics" ? null : "lyrics"));
+          break;
+        case "/":
+          e.preventDefault();
+          setIsFullscreenPlayer(false);
+          searchInputRef.current?.focus();
+          searchInputRef.current?.select();
+          break;
+        case "?":
+          e.preventDefault();
+          setShowShortcutsModal((prev) => !prev);
+          break;
       }
     };
+
+    // Mouse side buttons (Mouse 4 = Back, Mouse 5 = Forward)
+    const onMouseUp = (e: MouseEvent) => {
+      if (e.button === 3) {
+        e.preventDefault();
+        handleGoBack();
+      } else if (e.button === 4) {
+        e.preventDefault();
+        handleGoForward();
+      }
+    };
+
+    const onAuxClick = (e: MouseEvent) => {
+      if (e.button === 3 || e.button === 4) {
+        e.preventDefault();
+      }
+    };
+
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleRefreshLibrary]);
+    window.addEventListener("mouseup", onMouseUp);
+    window.addEventListener("auxclick", onAuxClick);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("mouseup", onMouseUp);
+      window.removeEventListener("auxclick", onAuxClick);
+    };
+  }, [
+    activeDrawer,
+    currentTrack,
+    durationSecs,
+    handleGoBack,
+    handleGoForward,
+    handleNext,
+    handlePrevious,
+    handleRefreshLibrary,
+    handleSeek,
+    handleTogglePlay,
+    handleVolumeChange,
+    showLoginModal,
+    showShortcutsModal,
+    volume,
+  ]);
 
   const handleOpenSettings = (tab: "server" | "discord" = "server") => {
     setLoginModalTab(tab);
@@ -1220,6 +1527,17 @@ export default function App() {
 
   const handleAddToQueue = (track: Track) => {
     setQueue((prev) => [...prev, track]);
+    showToast(t("toast.addedToQueue", { title: track.title }));
+  };
+
+  const handlePlayNext = (track: Track) => {
+    setQueue((prev) => {
+      const insertAt = prev.length === 0 ? 0 : Math.min(queueIndex + 1, prev.length);
+      const next = [...prev];
+      next.splice(insertAt, 0, track);
+      return next;
+    });
+    showToast(t("toast.playingNext", { title: track.title }));
   };
 
   const handleAddCollectionToQueue = () => {
@@ -1313,7 +1631,12 @@ export default function App() {
         connection={connection}
         discordStatus={discordStatus}
         isRefreshing={isRefreshing}
+        canGoBack={canGoBack}
+        canGoForward={canGoForward}
+        onGoBack={handleGoBack}
+        onGoForward={handleGoForward}
         onRefresh={handleRefreshLibrary}
+        onOpenShortcuts={() => setShowShortcutsModal(true)}
         onOpenLogin={handleOpenSettings}
       />
 
@@ -1333,14 +1656,11 @@ export default function App() {
           pinnedIds={pinnedIds}
           coverMap={coverMap}
           searchQuery={searchQuery}
+          searchInputRef={searchInputRef}
           connection={connection}
           onSearchChange={handleSearchChange}
-          onSelectNav={(nav) => {
-            setActiveNav(nav);
-            if (nav !== "artists") setSelectedArtist(null);
-            if (nav !== "search") setSearchQuery("");
-          }}
-          onSelectPlaylist={handleSelectPlaylist}
+          onSelectNav={(nav) => navigateToSection(nav)}
+          onSelectPlaylist={(id) => handleSelectPlaylist(id)}
           onOpenLogin={() => handleOpenSettings("server")}
         />
 
@@ -1382,6 +1702,7 @@ export default function App() {
                 isPlaying={isPlaying}
                 coverMap={coverMap}
                 onPlayTrack={(_track, idx) => startTrackAtIndex(activeCollection.tracks, idx)}
+                onPlayNext={handlePlayNext}
                 onAddToQueue={handleAddToQueue}
               />
             </div>
@@ -1489,6 +1810,7 @@ export default function App() {
                 isPlaying={isPlaying}
                 coverMap={coverMap}
                 onPlayTrack={(_track, idx) => startTrackAtIndex(sortedSongs, idx)}
+                onPlayNext={handlePlayNext}
                 onAddToQueue={handleAddToQueue}
               />
             </div>
@@ -1727,6 +2049,7 @@ export default function App() {
                 coverMap={coverMap}
                 showAddedDate={songSort === "newest"}
                 onPlayTrack={(_track, idx) => startTrackAtIndex(sortedSongs, idx)}
+                onPlayNext={handlePlayNext}
                 onAddToQueue={handleAddToQueue}
               />
 
@@ -1776,6 +2099,7 @@ export default function App() {
                   onPlayTrack={(_track, idx) =>
                     startTrackAtIndex(searchResults?.songs ?? [], idx)
                   }
+                  onPlayNext={handlePlayNext}
                   onAddToQueue={handleAddToQueue}
                 />
               </div>
@@ -1858,6 +2182,12 @@ export default function App() {
             setQueueIndex((i) => Math.max(0, i - 1));
           }
         }}
+      />
+
+      {/* Keyboard & Mouse Shortcuts Cheatsheet Modal */}
+      <ShortcutsModal
+        isOpen={showShortcutsModal}
+        onClose={() => setShowShortcutsModal(false)}
       />
 
       {/* First-Launch / Server Switch & Discord RPC Liquid Glass Modal */}
