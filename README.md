@@ -51,7 +51,7 @@ An ultra-lightweight **Navidrome / OpenSubsonic** desktop music client built wit
 
 ### Development
 ```bash
-git clone https://github.com/<your-username>/liquidsonic.git
+git clone https://github.com/ACRZeuss/liquidsonic.git
 cd liquidsonic
 npm install
 npm run tauri dev
