@@ -1249,6 +1249,7 @@ export default function App() {
         try {
           const res = await api.search3(q);
           setSearchResults(res);
+          res.artists.slice(0, 10).forEach((a) => ensureCoverArtRef.current(a.coverArt));
           res.albums.slice(0, 10).forEach((a) => ensureCoverArtRef.current(a.coverArt));
           res.songs.slice(0, 15).forEach((s) => ensureCoverArtRef.current(s.coverArt));
         } catch {
@@ -1364,9 +1365,11 @@ export default function App() {
         pushNavHistory({ nav: "artists", artist });
       }
       setActiveNav("artists");
+      ensureCoverArtRef.current(artist.coverArt);
       if (connection.mode === "connected" && isTauriRuntime()) {
         try {
           const artistAlbums = await api.getArtistAlbums(artist.id);
+          artistAlbums.slice(0, 20).forEach((a) => ensureCoverArtRef.current(a.coverArt));
           setSelectedArtist({ artist, albums: artistAlbums });
         } catch {
           setSelectedArtist({
@@ -1574,6 +1577,9 @@ export default function App() {
       } else if (activeNav === "search" && searchQuery.trim()) {
         const res = await api.search3(searchQuery.trim());
         setSearchResults(res);
+        res.artists.slice(0, 10).forEach((a) => ensureCoverArtRef.current(a.coverArt));
+        res.albums.slice(0, 10).forEach((a) => ensureCoverArtRef.current(a.coverArt));
+        res.songs.slice(0, 15).forEach((s) => ensureCoverArtRef.current(s.coverArt));
       }
 
       showToast(
@@ -2805,14 +2811,34 @@ export default function App() {
             <div className="flex flex-col gap-5">
               {selectedArtist ? (
                 <>
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-4">
                     <button
                       onClick={() => setSelectedArtist(null)}
-                      className="glass-pill flex h-9 w-9 items-center justify-center rounded-full text-white"
+                      className="glass-pill flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white"
                       title={t("library.backToArtists")}
                     >
                       <ArrowLeft className="h-4 w-4" />
                     </button>
+                    {(() => {
+                      const artistCover =
+                        resolveCover(selectedArtist.artist.coverArt) ??
+                        resolveCover(selectedArtist.albums[0]?.coverArt);
+                      return (
+                        <div className="h-16 w-16 shrink-0 overflow-hidden rounded-full border border-white/20 bg-white/10 shadow-lg">
+                          {artistCover ? (
+                            <img
+                              src={artistCover}
+                              alt={selectedArtist.artist.name}
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            <div className="flex h-full w-full items-center justify-center">
+                              <Mic2 className="h-7 w-7 text-white/45" />
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
                     <div>
                       <h2 className="text-2xl font-bold tracking-tight">
                         {selectedArtist.artist.name}
@@ -2823,6 +2849,32 @@ export default function App() {
                     </div>
                   </div>
                   {renderAlbumGrid(t("common.albums"), selectedArtist.albums)}
+                  {(() => {
+                    const artistNameLower = selectedArtist.artist.name.toLowerCase();
+                    const artistSongs = allSongs.filter(
+                      (s) => s.artist.toLowerCase() === artistNameLower
+                    );
+                    if (artistSongs.length === 0) return null;
+                    return (
+                      <div>
+                        <h3 className="mb-3 text-sm font-semibold uppercase tracking-wider text-white/55">
+                          {t("common.songs")}
+                        </h3>
+                        <TrackTable
+                          tracks={artistSongs}
+                          playlists={playlists}
+                          currentTrackId={currentTrack?.id}
+                          isPlaying={isPlaying}
+                          coverMap={coverMap}
+                          onPlayTrack={(_track, idx) => startTrackAtIndex(artistSongs, idx)}
+                          onPlayNext={handlePlayNext}
+                          onAddToQueue={handleAddToQueue}
+                          onAddToPlaylist={handleAddTrackToPlaylist}
+                          onCreatePlaylistWithTrack={(track) => openCreatePlaylistModal(track)}
+                        />
+                      </div>
+                    );
+                  })()}
                 </>
               ) : (
                 <>
@@ -2839,7 +2891,7 @@ export default function App() {
                         <button
                           key={artist.id}
                           onClick={() => handleSelectArtist(artist)}
-                          className="glass-card flex flex-col items-center gap-3 rounded-2xl p-4 text-center hover:bg-white/12 transition"
+                          className="glass-card flex flex-col items-center gap-3 rounded-2xl p-4 text-center hover:bg-white/15 transition"
                         >
                           <div className="h-24 w-24 overflow-hidden rounded-full border border-white/20 bg-white/10 shadow-lg">
                             {cover ? (
@@ -2965,25 +3017,78 @@ export default function App() {
                 renderAlbumGrid(t("common.albums"), searchResults.albums)
               )}
 
-              <div>
-                <h3 className="mb-3 text-sm font-semibold uppercase tracking-wider text-white/55">
-                  {t("common.songs")}
-                </h3>
-                <TrackTable
-                  tracks={searchResults?.songs ?? []}
-                  playlists={playlists}
-                  currentTrackId={currentTrack?.id}
-                  isPlaying={isPlaying}
-                  coverMap={coverMap}
-                  onPlayTrack={(_track, idx) =>
-                    startTrackAtIndex(searchResults?.songs ?? [], idx)
-                  }
-                  onPlayNext={handlePlayNext}
-                  onAddToQueue={handleAddToQueue}
-                  onAddToPlaylist={handleAddTrackToPlaylist}
-                  onCreatePlaylistWithTrack={(track) => openCreatePlaylistModal(track)}
-                />
-              </div>
+              {(!searchResults ||
+                searchResults.songs.length > 0 ||
+                (searchResults.albums.length === 0 && searchResults.artists.length === 0)) && (
+                <div>
+                  <h3 className="mb-3 text-sm font-semibold uppercase tracking-wider text-white/55">
+                    {t("common.songs")}
+                  </h3>
+                  <TrackTable
+                    tracks={searchResults?.songs ?? []}
+                    playlists={playlists}
+                    currentTrackId={currentTrack?.id}
+                    isPlaying={isPlaying}
+                    coverMap={coverMap}
+                    onPlayTrack={(_track, idx) =>
+                      startTrackAtIndex(searchResults?.songs ?? [], idx)
+                    }
+                    onPlayNext={handlePlayNext}
+                    onAddToQueue={handleAddToQueue}
+                    onAddToPlaylist={handleAddTrackToPlaylist}
+                    onCreatePlaylistWithTrack={(track) => openCreatePlaylistModal(track)}
+                  />
+                </div>
+              )}
+
+              {searchResults && searchResults.artists.length > 0 && (
+                <div>
+                  <h3 className="mb-3 text-sm font-semibold uppercase tracking-wider text-white/55">
+                    {t("sidebar.artists")}
+                  </h3>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+                    {searchResults.artists.map((artist) => {
+                      const fallbackAlbum =
+                        searchResults.albums.find(
+                          (a) => a.artist.toLowerCase() === artist.name.toLowerCase()
+                        ) ??
+                        albums.find((a) => a.artist.toLowerCase() === artist.name.toLowerCase());
+                      const cover =
+                        resolveCover(artist.coverArt) ?? resolveCover(fallbackAlbum?.coverArt);
+
+                      return (
+                        <button
+                          key={artist.id}
+                          onClick={() => handleSelectArtist(artist)}
+                          className="glass-card flex flex-col items-center gap-3 rounded-2xl p-4 text-center hover:bg-white/15 transition"
+                        >
+                          <div className="h-24 w-24 overflow-hidden rounded-full border border-white/20 bg-white/10 shadow-lg">
+                            {cover ? (
+                              <img
+                                src={cover}
+                                alt={artist.name}
+                                className="h-full w-full object-cover"
+                              />
+                            ) : (
+                              <div className="flex h-full w-full items-center justify-center">
+                                <Mic2 className="h-8 w-8 text-white/45" />
+                              </div>
+                            )}
+                          </div>
+                          <div className="min-w-0 w-full">
+                            <div className="truncate text-sm font-semibold text-white">
+                              {artist.name}
+                            </div>
+                            <div className="text-[11px] text-white/50">
+                              {t("sidebar.albumCount", { count: artist.albumCount })}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           )}
           </main>
