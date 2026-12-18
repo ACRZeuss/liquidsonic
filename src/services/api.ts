@@ -171,4 +171,20 @@ export const api = {
   discordStatus(): Promise<DiscordRpcStatus> {
     return invoke<DiscordRpcStatus>("discord_status");
   },
+
+  mediaUpdateControls(payload: {
+    title: string;
+    artist: string;
+    album: string;
+    coverDataUri?: string | null;
+    positionSecs: number;
+    durationSecs: number;
+    isPlaying: boolean;
+  }): Promise<void> {
+    return invoke("media_update_controls", { payload });
+  },
+
+  mediaClearControls(): Promise<void> {
+    return invoke("media_clear_controls");
+  },
 };

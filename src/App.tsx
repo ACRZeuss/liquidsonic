@@ -665,6 +665,27 @@ export default function App() {
     pushDiscordPresence(currentTrack, isPlaying, positionRef.current, durationSecs);
   }, [currentTrack, isPlaying, durationSecs, pushDiscordPresence]);
 
+  // Sync Windows 11 SMTC / macOS Now Playing / Linux MPRIS media card (title, artist, cover, play state)
+  const currentTrackCover = resolveCover(currentTrack?.coverArt);
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    if (!currentTrack) {
+      api.mediaClearControls().catch(() => {});
+      return;
+    }
+    api
+      .mediaUpdateControls({
+        title: currentTrack.title,
+        artist: currentTrack.artist,
+        album: currentTrack.album,
+        coverDataUri: currentTrackCover,
+        positionSecs: positionRef.current,
+        durationSecs: durationSecs > 0 ? durationSecs : currentTrack.duration,
+        isPlaying,
+      })
+      .catch(() => {});
+  }, [currentTrack, currentTrackCover, isPlaying, durationSecs]);
+
   // Playback history & non-repeating shuffle bag (so Previous always returns to actual played tracks)
   const playHistoryRef = useRef<number[]>([]);
   const forwardHistoryRef = useRef<number[]>([]);
@@ -944,6 +965,19 @@ export default function App() {
       if (currentTrack && isPlaying) {
         pushDiscordPresence(currentTrack, true, secs, durationSecs);
       }
+      if (currentTrack && isTauriRuntime()) {
+        api
+          .mediaUpdateControls({
+            title: currentTrack.title,
+            artist: currentTrack.artist,
+            album: currentTrack.album,
+            coverDataUri: resolveCover(currentTrack.coverArt),
+            positionSecs: secs,
+            durationSecs: durationSecs > 0 ? durationSecs : currentTrack.duration,
+            isPlaying,
+          })
+          .catch(() => {});
+      }
       if (jamRole === "host" && jamClientRef.current) {
         const compacted = compactJamQueue(queue, queueIndex);
         jamSeqRef.current += 1;
@@ -1076,23 +1110,51 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [connection.mode, isPlaying, isLoadingAudio, isShuffled, queue, queueIndex, refillShuffleBag]);
 
-  // Listen to global media shortcuts, tray actions, and Rust audio track-ended events
+  // Listen to OS media controls (SMTC/MPRIS), global media shortcuts, tray actions, and track-ended
   const togglePlayRef = useRef(handleTogglePlay);
   togglePlayRef.current = handleTogglePlay;
   const prevRef = useRef(handlePrevious);
   prevRef.current = handlePrevious;
+  const seekRef = useRef(handleSeek);
+  seekRef.current = handleSeek;
+  const isPlayingRef = useRef(isPlaying);
+  isPlayingRef.current = isPlaying;
 
   useEffect(() => {
     if (!isTauriRuntime()) return;
+    const lastEventAt: Record<string, number> = {};
+    const allowEvent = (key: string, cooldownMs = 260) => {
+      const now = Date.now();
+      if (now - (lastEventAt[key] ?? 0) < cooldownMs) return false;
+      lastEventAt[key] = now;
+      return true;
+    };
+
     const unlisteners: Promise<() => void>[] = [
       listen("media://play-pause", () => {
+        if (!allowEvent("toggle")) return;
         togglePlayRef.current();
       }),
+      listen("media://play", () => {
+        if (!allowEvent("toggle")) return;
+        if (!isPlayingRef.current) togglePlayRef.current();
+      }),
+      listen("media://pause", () => {
+        if (!allowEvent("toggle")) return;
+        if (isPlayingRef.current) togglePlayRef.current();
+      }),
       listen("media://next", () => {
+        if (!allowEvent("next")) return;
         handleNextRef.current();
       }),
       listen("media://previous", () => {
+        if (!allowEvent("previous")) return;
         prevRef.current();
+      }),
+      listen<number>("media://seek", (e) => {
+        if (typeof e.payload === "number" && Number.isFinite(e.payload)) {
+          seekRef.current(e.payload);
+        }
       }),
       listen("audio://track-ended", () => {
         handleNextRef.current();

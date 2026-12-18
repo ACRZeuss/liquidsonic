@@ -2,6 +2,7 @@ mod audio;
 mod auth;
 mod commands;
 mod discord;
+mod media_controls;
 mod subsonic;
 
 use std::sync::Arc;
@@ -16,6 +17,7 @@ use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Shortcut, ShortcutSt
 use crate::audio::rodio_backend::RodioSymphoniaBackend;
 use crate::commands::AppState;
 use crate::discord::DiscordRpcManager;
+use crate::media_controls::OsMediaManager;
 use crate::subsonic::SubsonicClient;
 
 fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
@@ -55,6 +57,7 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
             "quit" => {
                 if let Some(state) = app.try_state::<AppState>() {
                     state.discord.clear();
+                    state.os_media.clear();
                 }
                 app.exit(0);
             }
@@ -112,11 +115,20 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .setup(|app| {
+            #[cfg(target_os = "windows")]
+            let hwnd = app
+                .get_webview_window("main")
+                .and_then(|w| w.hwnd().ok())
+                .map(|h| h.0 as *mut std::ffi::c_void);
+            #[cfg(not(target_os = "windows"))]
+            let hwnd: Option<*mut std::ffi::c_void> = None;
+
             let audio_backend = Arc::new(RodioSymphoniaBackend::new(app.handle().clone()));
             let state = AppState {
                 subsonic: SubsonicClient::new(),
                 audio: audio_backend,
                 discord: DiscordRpcManager::new(),
+                os_media: OsMediaManager::new(app.handle().clone(), hwnd),
             };
             app.manage(state);
 
@@ -165,6 +177,8 @@ pub fn run() {
             commands::discord_update_presence,
             commands::discord_clear_presence,
             commands::discord_status,
+            commands::media_update_controls,
+            commands::media_clear_controls,
         ])
         .run(tauri::generate_context!())
         .expect("LiquidSonic çalıştırılırken hata oluştu");

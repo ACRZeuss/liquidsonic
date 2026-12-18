@@ -25,6 +25,7 @@ rodio = { version = "0.20", features = ["symphonia-all"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
 thiserror = "2"
 discord-rich-presence = "1.1"
+souvlaki = "0.9"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 keyring = { version = "3", features = ["windows-native"] }

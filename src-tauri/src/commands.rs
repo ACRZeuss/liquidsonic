@@ -7,6 +7,7 @@ use crate::auth::{
     clear_credentials, load_credentials, save_credentials, Credentials, SavedServerInfo,
 };
 use crate::discord::{DiscordRpcManager, DiscordRpcStatus, PresencePayload};
+use crate::media_controls::{OsMediaManager, OsMediaPayload};
 use crate::subsonic::{
     AlbumDetail, AlbumSummary, ArtistSummary, PingResult, PlaylistDetail, PlaylistSummary,
     SearchResults, StructuredLyrics, SubsonicClient, Track,
@@ -16,6 +17,7 @@ pub struct AppState {
     pub subsonic: SubsonicClient,
     pub audio: Arc<dyn AudioBackend>,
     pub discord: DiscordRpcManager,
+    pub os_media: OsMediaManager,
 }
 
 #[tauri::command]
@@ -325,4 +327,14 @@ pub fn discord_clear_presence(state: State<'_, AppState>) {
 #[tauri::command]
 pub fn discord_status(state: State<'_, AppState>) -> DiscordRpcStatus {
     state.discord.status()
+}
+
+#[tauri::command]
+pub fn media_update_controls(state: State<'_, AppState>, payload: OsMediaPayload) {
+    state.os_media.update(&payload);
+}
+
+#[tauri::command]
+pub fn media_clear_controls(state: State<'_, AppState>) {
+    state.os_media.clear();
 }
