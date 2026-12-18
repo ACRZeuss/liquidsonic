@@ -612,12 +612,11 @@ impl SubsonicClient {
                                 arr.iter()
                                     .map(|l| LyricLine {
                                         start_ms: l.get("start").and_then(|s| s.as_u64()),
-                                        text: l
-                                            .get("value")
-                                            .and_then(|v| v.as_str())
-                                            .unwrap_or("")
-                                            .trim()
-                                            .to_string(),
+                                        text: clean_lyric_line(
+                                            l.get("value")
+                                                .and_then(|v| v.as_str())
+                                                .unwrap_or(""),
+                                        ),
                                     })
                                     .collect()
                             })
@@ -888,6 +887,20 @@ fn parse_track(v: &Value) -> Track {
     }
 }
 
+fn clean_lyric_line(raw: &str) -> String {
+    let mut s = raw.trim();
+    // Strip TTML / Enhanced LRC speaker prefixes like "v1:", "v2:", "bg:"
+    if let Some((prefix, rest)) = s.split_once(':') {
+        let p = prefix.trim().to_ascii_lowercase();
+        let is_voice_tag = p == "bg"
+            || (p.starts_with('v') && p.len() >= 2 && p[1..].chars().all(|c| c.is_ascii_digit()));
+        if is_voice_tag {
+            s = rest.trim();
+        }
+    }
+    s.to_string()
+}
+
 fn parse_lrc_timestamp(tag: &str) -> Option<u64> {
     let mut parts = tag.split(':');
     let mins: u64 = parts.next()?.trim().parse().ok()?;
@@ -929,7 +942,7 @@ fn parse_lrc_or_plain(raw: &str, source: &str) -> StructuredLyrics {
         }
 
         if !timestamps.is_empty() {
-            let text = rest.trim().to_string();
+            let text = clean_lyric_line(rest);
             for ts in timestamps {
                 synced_lines.push(LyricLine {
                     start_ms: Some(ts),
@@ -939,7 +952,7 @@ fn parse_lrc_or_plain(raw: &str, source: &str) -> StructuredLyrics {
         } else if !trimmed.is_empty() && !(trimmed.starts_with('[') && trimmed.ends_with(']')) {
             plain_lines.push(LyricLine {
                 start_ms: None,
-                text: trimmed.to_string(),
+                text: clean_lyric_line(trimmed),
             });
         }
     }

@@ -75,6 +75,7 @@ export function FullscreenPlayer({
   const [osFullscreen, setOsFullscreen] = useState(false);
   const [showLyricsPane, setShowLyricsPane] = useState(true);
   const [prevVolume, setPrevVolume] = useState(0.85);
+  const lyricsContainerRef = useRef<HTMLDivElement | null>(null);
   const activeLineRef = useRef<HTMLButtonElement | null>(null);
 
   const safeDuration = durationSecs > 0 ? durationSecs : currentTrack?.duration ?? 0;
@@ -132,14 +133,18 @@ export function FullscreenPlayer({
     return active;
   }, [structuredLyrics, positionSecs]);
 
+  // Smoothly center the active lyric line vertically inside the lyrics viewport
   useEffect(() => {
     if (!isOpen || !showLyricsPane) return;
-    if (activeLineRef.current) {
-      activeLineRef.current.scrollIntoView({
-        behavior: "smooth",
-        block: "center",
-      });
-    }
+    const container = lyricsContainerRef.current;
+    const el = activeLineRef.current;
+    if (!container || !el) return;
+
+    const targetTop = el.offsetTop - container.clientHeight / 2 + el.clientHeight / 2;
+    container.scrollTo({
+      top: Math.max(0, targetTop),
+      behavior: "smooth",
+    });
   }, [activeLyricIndex, isOpen, showLyricsPane, currentTrack?.id]);
 
   if (!isOpen) return null;
@@ -331,7 +336,7 @@ export function FullscreenPlayer({
                 className="group/fprog mt-5 flex flex-col gap-1.5"
               >
                 <div className="relative flex h-3 w-full items-center">
-                  <div className="pointer-events-none absolute left-0 top-1/2 h-[4px] w-full -translate-y-1/2 overflow-hidden rounded-full bg-white/18 transition-all group-hover/fprog:h-[6px]">
+                  <div className="pointer-events-none absolute left-0 top-1/2 h-[4px] w-full -translate-y-1/2 overflow-hidden rounded-full bg-white/25 transition-all group-hover/fprog:h-[6px]">
                     <div
                       className="h-full rounded-full bg-white/90 shadow-[0_0_12px_rgba(255,255,255,0.65)] transition-[width] duration-150"
                       style={{ width: `${progressPercent}%` }}
@@ -440,7 +445,7 @@ export function FullscreenPlayer({
                   )}
                 </button>
                 <div className="relative flex h-4 flex-1 items-center">
-                  <div className="pointer-events-none absolute left-0 top-1/2 h-[3.5px] w-full -translate-y-1/2 overflow-hidden rounded-full bg-white/18">
+                  <div className="pointer-events-none absolute left-0 top-1/2 h-[3.5px] w-full -translate-y-1/2 overflow-hidden rounded-full bg-white/25">
                     <div
                       className="h-full rounded-full bg-white/85"
                       style={{ width: `${Math.round(volume * 100)}%` }}
@@ -464,7 +469,7 @@ export function FullscreenPlayer({
             </div>
           </div>
 
-          {/* Right Column: Apple Music-Style Synced Lyrics Stage */}
+          {/* Right Column: Apple Music / Spotify-Style Synced Lyrics Stage */}
           {showLyricsPane && (
             <div className="hidden md:flex h-full min-h-0 flex-1 flex-col justify-center">
               {loadingLyrics ? (
@@ -473,7 +478,10 @@ export function FullscreenPlayer({
                   <span className="text-lg font-semibold">{t("player.loadingLyrics")}</span>
                 </div>
               ) : lines.length > 0 ? (
-                <div className="lyrics-fade-mask no-scrollbar h-[78vh] overflow-y-auto px-4 py-[32vh]">
+                <div
+                  ref={lyricsContainerRef}
+                  className="lyrics-fade-mask no-scrollbar relative h-[82vh] overflow-y-auto px-6 py-[38vh]"
+                >
                   <div className="flex flex-col gap-7">
                     {isBeforeFirstLine && (
                       <div className="flex items-center gap-2 text-white drop-shadow-[0_0_18px_rgba(255,255,255,0.65)] animate-pulse">
@@ -485,7 +493,8 @@ export function FullscreenPlayer({
                       const isSynced = Boolean(structuredLyrics?.synced);
                       const isActive = isSynced && idx === activeLyricIndex;
                       const isPast = isSynced && activeLyricIndex > idx;
-                      const isInstrumental = line.text.trim() === "";
+                      const cleanText = line.text.replace(/^(?:v\d+|bg)\s*:\s*/i, "").trim();
+                      const isInstrumental = cleanText === "";
 
                       return (
                         <button
@@ -497,17 +506,17 @@ export function FullscreenPlayer({
                               onSeek(line.startMs / 1000);
                             }
                           }}
-                          className={`text-left transition-all duration-500 ease-out origin-left ${
+                          className={`text-left transition-all duration-300 ease-out origin-left ${
                             typeof line.startMs === "number"
                               ? "cursor-pointer"
                               : "cursor-default"
                           } ${
                             isActive
-                              ? "text-white scale-[1.03] opacity-100 drop-shadow-[0_4px_26px_rgba(255,255,255,0.3)]"
+                              ? "text-white scale-[1.03] opacity-100 drop-shadow-[0_4px_26px_rgba(255,255,255,0.32)]"
                               : isSynced
                                 ? isPast
-                                  ? "text-white/24 hover:text-white/55"
-                                  : "text-white/30 hover:text-white/65"
+                                  ? "text-white/30 hover:text-white/75 hover:underline underline-offset-4 decoration-white/40"
+                                  : "text-white/60 hover:text-white/90 hover:underline underline-offset-4 decoration-white/50"
                                 : "text-white/75"
                           }`}
                         >
@@ -520,8 +529,8 @@ export function FullscreenPlayer({
                               <Music className="h-7 w-7" />
                             </span>
                           ) : (
-                            <span className="block text-3xl lg:text-[38px] font-bold leading-[1.28] tracking-tight">
-                              {line.text}
+                            <span className="block text-3xl lg:text-[38px] font-bold leading-[1.3] tracking-tight">
+                              {cleanText}
                             </span>
                           )}
                         </button>
