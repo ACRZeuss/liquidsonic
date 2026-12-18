@@ -15,8 +15,8 @@ use crate::audio::{AudioBackend, AudioError, PlaybackStatus};
 
 /// Start decoding as soon as 64 KB arrives (instant playback without waiting for full FLAC).
 const INITIAL_BUFFER_BYTES: usize = 64 * 1024;
-/// Keep up to 4 recent/preloaded streams in memory for instant Next/Previous switching.
-const MAX_CACHED_STREAMS: usize = 4;
+/// Keep current track + next preloaded track in memory to stay lightweight on RAM.
+const MAX_CACHED_STREAMS: usize = 2;
 
 struct StreamBuffer {
     data: Vec<u8>,
@@ -284,7 +284,16 @@ impl RodioSymphoniaBackend {
                 let mut notified_ended = true;
 
                 loop {
-                    match rx.recv_timeout(Duration::from_millis(80)) {
+                    // Block with zero CPU wakeups when idle/paused; poll every 160ms only while playing
+                    let next_cmd = if active_sink.as_ref().map(|s| !s.is_paused()).unwrap_or(false)
+                        && !notified_ended
+                    {
+                        rx.recv_timeout(Duration::from_millis(160))
+                    } else {
+                        rx.recv().map_err(|_| mpsc::RecvTimeoutError::Disconnected)
+                    };
+
+                    match next_cmd {
                         Ok(cmd) => match cmd {
                             AudioCommand::PrepareLoading => {
                                 if let Some(sink) = active_sink.take() {

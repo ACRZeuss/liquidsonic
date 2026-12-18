@@ -195,20 +195,13 @@ export function FullscreenPlayer({
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col overflow-hidden bg-[#0a0814] text-white">
-      {/* Rich Blurred Cover Backdrop + Dynamic Ambient Mesh */}
+      {/* Rich Ambient Backdrop (GPU-friendly radial mesh + soft cover tint) */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
-        {resolvedCover && (
-          <img
-            src={resolvedCover}
-            alt=""
-            className="h-full w-full scale-125 object-cover opacity-45 blur-[96px] saturate-[180%] transition-all duration-1000"
-          />
-        )}
         <div
           className="absolute inset-0"
           style={{
             background:
-              "radial-gradient(circle at 24% 48%, rgb(var(--bg-accent-1) / 0.42) 0%, transparent 58%), radial-gradient(circle at 76% 52%, rgb(var(--bg-accent-2) / 0.38) 0%, transparent 62%), linear-gradient(180deg, rgba(10, 8, 18, 0.45) 0%, rgba(10, 8, 18, 0.58) 100%)",
+              "radial-gradient(ellipse 72% 72% at 22% 48%, rgb(var(--bg-accent-1) / 0.58) 0%, rgb(var(--bg-accent-1) / 0.16) 48%, transparent 78%), radial-gradient(ellipse 70% 70% at 78% 52%, rgb(var(--bg-accent-2) / 0.52) 0%, rgb(var(--bg-accent-2) / 0.14) 50%, transparent 78%), linear-gradient(180deg, rgba(10, 8, 18, 0.35) 0%, rgba(10, 8, 18, 0.58) 100%)",
           }}
         />
       </div>

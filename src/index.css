@@ -22,56 +22,19 @@ body,
   background-color: #080612;
 }
 
-/* Smooth ambient radial gradient background powered by --bg-accent-1 & --bg-accent-2 */
+/* Zero-GPU-cost smooth ambient radial gradient background powered by --bg-accent-1 & --bg-accent-2 */
 .liquid-ambient-bg {
   position: fixed;
   inset: 0;
   z-index: 0;
   pointer-events: none;
   background-color: #080612;
-  transition: background 900ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.liquid-ambient-orb-1 {
-  position: absolute;
-  top: -18%;
-  left: -10%;
-  width: 72vw;
-  height: 72vh;
-  border-radius: 9999px;
-  background: radial-gradient(
-    circle at 40% 40%,
-    rgb(var(--bg-accent-1) / 0.52) 0%,
-    rgb(var(--bg-accent-1) / 0.18) 42%,
-    transparent 74%
-  );
-  filter: blur(72px);
-  transition: background 1100ms ease;
-}
-
-.liquid-ambient-orb-2 {
-  position: absolute;
-  bottom: -22%;
-  right: -12%;
-  width: 68vw;
-  height: 70vh;
-  border-radius: 9999px;
-  background: radial-gradient(
-    circle at 55% 55%,
-    rgb(var(--bg-accent-2) / 0.48) 0%,
-    rgb(var(--bg-accent-2) / 0.16) 46%,
-    transparent 76%
-  );
-  filter: blur(84px);
-  transition: background 1100ms ease;
-}
-
-.liquid-ambient-vignette {
-  position: absolute;
-  inset: 0;
-  background:
-    radial-gradient(ellipse at 50% 0%, rgb(var(--bg-accent-1) / 0.14) 0%, transparent 60%),
-    linear-gradient(180deg, rgba(8, 6, 18, 0.18) 0%, rgba(8, 6, 18, 0.45) 60%, rgba(6, 5, 14, 0.78) 100%);
+  background-image:
+    radial-gradient(ellipse 68% 62% at 14% 12%, rgb(var(--bg-accent-1) / 0.44) 0%, rgb(var(--bg-accent-1) / 0.14) 45%, transparent 76%),
+    radial-gradient(ellipse 66% 64% at 88% 88%, rgb(var(--bg-accent-2) / 0.42) 0%, rgb(var(--bg-accent-2) / 0.12) 48%, transparent 78%),
+    radial-gradient(ellipse 55% 40% at 50% 0%, rgb(var(--bg-accent-1) / 0.14) 0%, transparent 65%),
+    linear-gradient(180deg, rgba(8, 6, 18, 0.16) 0%, rgba(8, 6, 18, 0.42) 60%, rgba(6, 5, 14, 0.74) 100%);
+  transition: background-image 800ms ease;
 }
 
 @layer components {
@@ -82,8 +45,8 @@ body,
       rgba(255, 255, 255, 0.08) 0%,
       rgba(255, 255, 255, 0.035) 100%
     );
-    backdrop-filter: blur(36px) saturate(160%);
-    -webkit-backdrop-filter: blur(36px) saturate(160%);
+    backdrop-filter: blur(24px) saturate(145%);
+    -webkit-backdrop-filter: blur(24px) saturate(145%);
     border-right: 1px solid rgba(255, 255, 255, 0.1);
     box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.08);
   }
@@ -91,8 +54,6 @@ body,
   /* Pill action buttons, badges, inputs */
   .glass-pill {
     background: rgba(255, 255, 255, 0.11);
-    backdrop-filter: blur(20px) saturate(150%);
-    -webkit-backdrop-filter: blur(20px) saturate(150%);
     border: 1px solid rgba(255, 255, 255, 0.16);
     box-shadow:
       inset 0 1px 0 0 rgba(255, 255, 255, 0.22),
@@ -116,8 +77,8 @@ body,
       rgba(255, 255, 255, 0.14) 0%,
       rgba(255, 255, 255, 0.07) 100%
     );
-    backdrop-filter: blur(44px) saturate(185%);
-    -webkit-backdrop-filter: blur(44px) saturate(185%);
+    backdrop-filter: blur(32px) saturate(175%);
+    -webkit-backdrop-filter: blur(32px) saturate(175%);
     border: 1px solid rgba(255, 255, 255, 0.18);
     box-shadow:
       inset 0 1px 0 0 rgba(255, 255, 255, 0.3),
@@ -131,11 +92,11 @@ body,
     background: linear-gradient(
       180deg,
       rgba(255, 255, 255, 0.15) 0%,
-      rgba(24, 20, 34, 0.34) 48%,
-      rgba(16, 14, 24, 0.44) 100%
+      rgba(24, 20, 34, 0.36) 48%,
+      rgba(16, 14, 24, 0.46) 100%
     );
-    backdrop-filter: blur(36px) saturate(215%) brightness(1.06);
-    -webkit-backdrop-filter: blur(36px) saturate(215%) brightness(1.06);
+    backdrop-filter: blur(28px) saturate(195%) brightness(1.05);
+    -webkit-backdrop-filter: blur(28px) saturate(195%) brightness(1.05);
     border: 1px solid rgba(255, 255, 255, 0.24);
     box-shadow:
       inset 0 1px 0 0 rgba(255, 255, 255, 0.38),
@@ -144,18 +105,19 @@ body,
       0 4px 16px rgba(0, 0, 0, 0.32);
   }
 
+  /* Lightweight translucent cards (avoids 25+ redundant GPU backdrop-blur passes per frame) */
   .glass-card {
-    background: rgba(255, 255, 255, 0.065);
-    backdrop-filter: blur(24px) saturate(150%);
-    -webkit-backdrop-filter: blur(24px) saturate(150%);
+    background: linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.075) 0%,
+      rgba(255, 255, 255, 0.045) 100%
+    );
     border: 1px solid rgba(255, 255, 255, 0.11);
     box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.14);
   }
 
   .glass-active-row {
     background: rgba(255, 255, 255, 0.11);
-    backdrop-filter: blur(18px);
-    -webkit-backdrop-filter: blur(18px);
     border: 1px solid rgba(255, 255, 255, 0.13);
     box-shadow:
       inset 0 1px 0 0 rgba(255, 255, 255, 0.16),

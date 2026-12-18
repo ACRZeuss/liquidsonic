@@ -717,10 +717,13 @@ impl SubsonicClient {
         }
 
         let data_uri = format!("data:{};base64,{}", content_type, BASE64.encode(&bytes));
-        self.cover_cache
-            .write()
-            .await
-            .insert(cache_key, data_uri.clone());
+        {
+            let mut cache = self.cover_cache.write().await;
+            if cache.len() >= 80 {
+                cache.clear();
+            }
+            cache.insert(cache_key, data_uri.clone());
+        }
 
         Ok(data_uri)
     }

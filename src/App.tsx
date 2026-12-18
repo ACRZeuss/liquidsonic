@@ -246,7 +246,7 @@ export default function App() {
       const coverId = coverQueueRef.current.shift()!;
       activeCoverFetchesRef.current += 1;
       api
-        .getCoverArt(coverId, 400)
+        .getCoverArt(coverId, 256)
         .then((dataUri) => {
           setCoverMap((prev) => ({ ...prev, [coverId]: dataUri }));
         })
@@ -724,8 +724,13 @@ export default function App() {
 
   useEffect(() => {
     if (connection.mode === "connected" && isTauriRuntime()) {
-      const pollMs = isLoadingAudio ? 120 : 300;
-      const interval = window.setInterval(async () => {
+      // Zero background IPC polling when idle/paused (saves CPU & React re-renders)
+      if (!isPlaying && !isLoadingAudio) {
+        return;
+      }
+
+      const pollOnce = async () => {
+        if (document.hidden) return;
         try {
           const st = await api.audioStatus();
           setIsPlaying(st.isPlaying);
@@ -736,8 +741,20 @@ export default function App() {
         } catch {
           // ignore transient poll errors
         }
-      }, pollMs);
-      return () => window.clearInterval(interval);
+      };
+
+      const pollMs = isLoadingAudio ? 150 : 500;
+      const interval = window.setInterval(pollOnce, pollMs);
+      const onVisibilityChange = () => {
+        if (!document.hidden) {
+          pollOnce();
+        }
+      };
+      document.addEventListener("visibilitychange", onVisibilityChange);
+      return () => {
+        window.clearInterval(interval);
+        document.removeEventListener("visibilitychange", onVisibilityChange);
+      };
     } else {
       if (!isPlaying) return;
       const interval = window.setInterval(() => {
@@ -1288,12 +1305,8 @@ export default function App() {
 
   return (
     <div className="relative flex h-screen w-screen flex-col overflow-hidden text-white">
-      {/* Dynamic Liquid Glass Ambient Radial Background */}
-      <div className="liquid-ambient-bg" aria-hidden="true">
-        <div className="liquid-ambient-orb-1 animate-ambient-drift" />
-        <div className="liquid-ambient-orb-2 animate-ambient-drift" />
-        <div className="liquid-ambient-vignette" />
-      </div>
+      {/* Dynamic Liquid Glass Ambient Radial Background (zero-cost pure radial gradients) */}
+      <div className="liquid-ambient-bg" aria-hidden="true" />
 
       {/* Custom Frameless Titlebar */}
       <Titlebar
