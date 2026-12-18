@@ -1,0 +1,322 @@
+import { useState } from "react";
+import {
+  ListMusic,
+  Loader2,
+  Maximize2,
+  MessageSquareQuote,
+  MoreHorizontal,
+  Music2,
+  Pause,
+  Play,
+  Repeat,
+  Repeat1,
+  Shuffle,
+  SkipBack,
+  SkipForward,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
+import type { RepeatMode, Track } from "../types/music";
+import { formatAudioBadge, formatTime } from "../utils/format";
+
+interface FloatingPlayerProps {
+  currentTrack: Track | null;
+  resolvedCover?: string | null;
+  isPlaying: boolean;
+  isLoading: boolean;
+  positionSecs: number;
+  durationSecs: number;
+  volume: number;
+  isShuffled: boolean;
+  repeatMode: RepeatMode;
+  activeDrawer: "queue" | "lyrics" | null;
+  onTogglePlay: () => void;
+  onNext: () => void;
+  onPrevious: () => void;
+  onSeek: (secs: number) => void;
+  onVolumeChange: (vol: number) => void;
+  onToggleShuffle: () => void;
+  onCycleRepeat: () => void;
+  onToggleDrawer: (drawer: "queue" | "lyrics") => void;
+  onOpenFullscreen: () => void;
+}
+
+export function FloatingPlayer({
+  currentTrack,
+  resolvedCover,
+  isPlaying,
+  isLoading,
+  positionSecs,
+  durationSecs,
+  volume,
+  isShuffled,
+  repeatMode,
+  activeDrawer,
+  onTogglePlay,
+  onNext,
+  onPrevious,
+  onSeek,
+  onVolumeChange,
+  onToggleShuffle,
+  onCycleRepeat,
+  onToggleDrawer,
+  onOpenFullscreen,
+}: FloatingPlayerProps) {
+  const [prevVolume, setPrevVolume] = useState(0.85);
+  const [showMoreMenu, setShowMoreMenu] = useState(false);
+
+  const safeDuration = durationSecs > 0 ? durationSecs : currentTrack?.duration ?? 0;
+  const progressPercent = safeDuration > 0 ? Math.min(100, (positionSecs / safeDuration) * 100) : 0;
+  const badge = formatAudioBadge(currentTrack?.suffix, currentTrack?.bitRate);
+
+  const handleToggleMute = () => {
+    if (volume > 0) {
+      setPrevVolume(volume);
+      onVolumeChange(0);
+    } else {
+      onVolumeChange(prevVolume > 0.05 ? prevVolume : 0.8);
+    }
+  };
+
+  return (
+    <div className="pointer-events-none absolute inset-x-0 bottom-4 z-30 flex justify-center px-6">
+      <div className="glass-liquid-pill pointer-events-auto relative grid w-full max-w-[880px] grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-5 rounded-full px-5 py-2.5">
+        {/* Left: Playback Controls */}
+        <div className="flex shrink-0 items-center gap-1">
+          <button
+            onClick={onToggleShuffle}
+            title="Karıştır"
+            className={`flex h-8 w-8 items-center justify-center rounded-full transition ${
+              isShuffled
+                ? "bg-white/20 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.3)]"
+                : "text-white/55 hover:bg-white/12 hover:text-white"
+            }`}
+          >
+            <Shuffle className="h-3.5 w-3.5" />
+          </button>
+
+          <button
+            onClick={onPrevious}
+            title="Önceki"
+            className="flex h-8 w-8 items-center justify-center rounded-full text-white/80 hover:bg-white/12 hover:text-white active:scale-90 transition"
+          >
+            <SkipBack className="h-[18px] w-[18px] fill-current" />
+          </button>
+
+          <button
+            onClick={onTogglePlay}
+            title={isPlaying ? "Duraklat" : "Oynat"}
+            className="flex h-10 w-10 items-center justify-center rounded-full text-white hover:bg-white/15 active:scale-90 transition"
+          >
+            {isLoading ? (
+              <Loader2 className="h-5 w-5 animate-spin text-white/90" />
+            ) : isPlaying ? (
+              <Pause className="h-6 w-6 fill-current drop-shadow-[0_2px_10px_rgba(255,255,255,0.35)]" />
+            ) : (
+              <Play className="h-6 w-6 fill-current translate-x-[1.5px] drop-shadow-[0_2px_10px_rgba(255,255,255,0.35)]" />
+            )}
+          </button>
+
+          <button
+            onClick={onNext}
+            title="Sonraki"
+            className="flex h-8 w-8 items-center justify-center rounded-full text-white/80 hover:bg-white/12 hover:text-white active:scale-90 transition"
+          >
+            <SkipForward className="h-[18px] w-[18px] fill-current" />
+          </button>
+
+          <button
+            onClick={onCycleRepeat}
+            title={`Tekrarla: ${repeatMode}`}
+            className={`flex h-8 w-8 items-center justify-center rounded-full transition ${
+              repeatMode !== "off"
+                ? "bg-white/20 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.3)]"
+                : "text-white/55 hover:bg-white/12 hover:text-white"
+            }`}
+          >
+            {repeatMode === "one" ? (
+              <Repeat1 className="h-3.5 w-3.5" />
+            ) : (
+              <Repeat className="h-3.5 w-3.5" />
+            )}
+          </button>
+        </div>
+
+        {/* Center: Seamless Now Playing Info & Progress */}
+        <div className="flex min-w-0 items-center gap-3 px-1">
+          <button
+            type="button"
+            onClick={onOpenFullscreen}
+            title="Tam ekran görünümü aç"
+            className="group/art relative h-10 w-10 shrink-0 overflow-hidden rounded-full border border-white/25 bg-white/10 shadow-[0_6px_16px_rgba(0,0,0,0.45)] cursor-pointer"
+          >
+            {resolvedCover ? (
+              <img
+                src={resolvedCover}
+                alt={currentTrack?.title ?? "Kapak"}
+                className="h-full w-full object-cover transition group-hover/art:scale-110"
+              />
+            ) : (
+              <div className="flex h-full w-full items-center justify-center">
+                <Music2 className="h-4 w-4 text-white/50" />
+              </div>
+            )}
+            <div className="absolute inset-0 flex items-center justify-center bg-black/45 opacity-0 group-hover/art:opacity-100 transition">
+              <Maximize2 className="h-3.5 w-3.5 text-white" />
+            </div>
+          </button>
+
+          <div className="flex min-w-0 flex-1 flex-col justify-center gap-1">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-1.5">
+                <span className="truncate text-[13px] font-semibold tracking-tight text-white drop-shadow-[0_1px_6px_rgba(0,0,0,0.35)]">
+                  {currentTrack ? currentTrack.title : "Çalmak için bir şarkı seçin"}
+                </span>
+                {badge && (
+                  <span className="shrink-0 rounded-full border border-white/25 bg-white/14 px-2 py-[1px] text-[9px] font-bold tracking-wider text-white/95">
+                    {badge}
+                  </span>
+                )}
+              </div>
+              {currentTrack && (
+                <span className="hidden lg:inline max-w-[42%] truncate text-[11px] font-medium text-white/65">
+                  {currentTrack.artist} · {currentTrack.album}
+                </span>
+              )}
+            </div>
+
+            {/* Interactive Slim Progress Bar */}
+            <div className="group/prog flex items-center gap-2">
+              <span className="w-7 text-[10px] font-medium tabular-nums text-white/60">
+                {formatTime(positionSecs)}
+              </span>
+              <div className="relative flex h-3 flex-1 items-center">
+                <div className="pointer-events-none absolute left-0 top-1/2 h-[3.5px] w-full -translate-y-1/2 overflow-hidden rounded-full bg-white/22 transition-all group-hover/prog:h-[5px]">
+                  <div
+                    className="h-full rounded-full bg-white shadow-[0_0_10px_rgba(255,255,255,0.75)] transition-[width] duration-150"
+                    style={{ width: `${progressPercent}%` }}
+                  />
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={Math.max(1, safeDuration)}
+                  step={0.5}
+                  value={Math.min(positionSecs, Math.max(1, safeDuration))}
+                  onChange={(e) => onSeek(Number(e.target.value))}
+                  disabled={!currentTrack}
+                  className="liquid-slider relative z-10 w-full"
+                  aria-label="Şarkı ilerleme çubuğu"
+                />
+              </div>
+              <span className="w-7 text-right text-[10px] font-medium tabular-nums text-white/60">
+                {formatTime(safeDuration)}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Right: More, Lyrics, Queue, Volume */}
+        <div className="relative flex shrink-0 items-center gap-1">
+          <div className="relative">
+            <button
+              onClick={() => setShowMoreMenu((prev) => !prev)}
+              title="Daha fazla"
+              className="flex h-8 w-8 items-center justify-center rounded-full text-white/70 hover:bg-white/12 hover:text-white transition"
+            >
+              <MoreHorizontal className="h-4 w-4" />
+            </button>
+            {showMoreMenu && currentTrack && (
+              <div className="glass-floating absolute bottom-12 right-0 w-52 rounded-2xl p-2.5 text-xs text-white/85">
+                <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-white/45">
+                  Ses Bilgisi
+                </div>
+                <div className="px-2 py-1">
+                  Format:{" "}
+                  <span className="font-semibold text-white">
+                    {currentTrack.suffix?.toUpperCase() ?? "FLAC"}
+                  </span>
+                </div>
+                {currentTrack.bitRate && (
+                  <div className="px-2 py-1">
+                    Bit Hızı:{" "}
+                    <span className="font-semibold text-white">{currentTrack.bitRate} kbps</span>
+                  </div>
+                )}
+                {currentTrack.genre && (
+                  <div className="px-2 py-1">
+                    Tür: <span className="font-semibold text-white">{currentTrack.genre}</span>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          <button
+            onClick={() => onToggleDrawer("lyrics")}
+            title="Şarkı sözleri"
+            className={`flex h-8 w-8 items-center justify-center rounded-full transition ${
+              activeDrawer === "lyrics"
+                ? "bg-white/22 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.3)]"
+                : "text-white/75 hover:bg-white/12 hover:text-white"
+            }`}
+          >
+            <MessageSquareQuote className="h-4 w-4" />
+          </button>
+
+          <button
+            onClick={() => onToggleDrawer("queue")}
+            title="Çalma Kuyruğu"
+            className={`flex h-8 w-8 items-center justify-center rounded-full transition ${
+              activeDrawer === "queue"
+                ? "bg-white/22 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.3)]"
+                : "text-white/75 hover:bg-white/12 hover:text-white"
+            }`}
+          >
+            <ListMusic className="h-4 w-4" />
+          </button>
+
+          <div className="ml-0.5 flex items-center gap-1.5 pl-1">
+            <button
+              onClick={handleToggleMute}
+              title={volume === 0 ? "Sesi aç" : "Sessize al"}
+              className="flex h-8 w-8 items-center justify-center rounded-full text-white/80 hover:bg-white/12 hover:text-white transition"
+            >
+              {volume === 0 ? (
+                <VolumeX className="h-4 w-4" />
+              ) : (
+                <Volume2 className="h-4 w-4" />
+              )}
+            </button>
+            <div className="group/vol relative flex h-3 w-16 items-center">
+              <div className="pointer-events-none absolute left-0 top-1/2 h-[3.5px] w-full -translate-y-1/2 overflow-hidden rounded-full bg-white/22 transition-all group-hover/vol:h-[5px]">
+                <div
+                  className="h-full rounded-full bg-white/95"
+                  style={{ width: `${Math.round(volume * 100)}%` }}
+                />
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.02}
+                value={volume}
+                onChange={(e) => onVolumeChange(Number(e.target.value))}
+                className="liquid-slider relative z-10 w-full"
+                aria-label="Ses seviyesi"
+              />
+            </div>
+          </div>
+
+          <button
+            onClick={onOpenFullscreen}
+            title="Tam ekran oynatıcı"
+            className="ml-0.5 flex h-8 w-8 items-center justify-center rounded-full text-white/75 hover:bg-white/14 hover:text-white transition"
+          >
+            <Maximize2 className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

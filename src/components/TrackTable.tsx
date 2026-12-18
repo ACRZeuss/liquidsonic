@@ -1,0 +1,176 @@
+import { Clock, ListPlus, Music2, Pause, Play } from "lucide-react";
+import type { Track } from "../types/music";
+import { formatAddedDate, formatAudioBadge, formatTime } from "../utils/format";
+
+interface TrackTableProps {
+  tracks: Track[];
+  currentTrackId?: string | null;
+  isPlaying: boolean;
+  coverMap: Record<string, string>;
+  showAddedDate?: boolean;
+  onPlayTrack: (track: Track, index: number) => void;
+  onAddToQueue: (track: Track) => void;
+}
+
+export function TrackTable({
+  tracks,
+  currentTrackId,
+  isPlaying,
+  coverMap,
+  showAddedDate = false,
+  onPlayTrack,
+  onAddToQueue,
+}: TrackTableProps) {
+  const resolveCover = (coverArt?: string | null) => {
+    if (!coverArt) return null;
+    if (coverArt.startsWith("data:") || coverArt.startsWith("http")) return coverArt;
+    return coverMap[coverArt] ?? null;
+  };
+
+  if (tracks.length === 0) {
+    return (
+      <div className="glass-card flex flex-col items-center justify-center rounded-2xl py-16 text-center">
+        <Music2 className="mb-3 h-10 w-10 text-white/30" />
+        <p className="text-sm font-medium text-white/70">Bu listede henüz şarkı yok</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-1">
+      {/* Header Row */}
+      <div
+        className={`grid items-center gap-4 px-4 pb-2 text-[11px] font-semibold uppercase tracking-wider text-white/45 border-b border-white/[0.08] ${
+          showAddedDate
+            ? "grid-cols-[minmax(0,2fr)_minmax(0,1.1fr)_minmax(0,1.1fr)_96px_84px]"
+            : "grid-cols-[minmax(0,2.2fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_84px]"
+        }`}
+      >
+        <div>Şarkı</div>
+        <div>Sanatçı</div>
+        <div>Albüm</div>
+        {showAddedDate && <div className="text-right">Eklenme</div>}
+        <div className="flex items-center justify-end gap-1">
+          <Clock className="h-3.5 w-3.5" />
+          <span>Süre</span>
+        </div>
+      </div>
+
+      {/* Track Rows */}
+      <div className="flex flex-col gap-1 pt-1">
+        {tracks.map((track, idx) => {
+          const isCurrent = currentTrackId === track.id;
+          const cover = resolveCover(track.coverArt);
+          const badge = formatAudioBadge(track.suffix, track.bitRate);
+          const addedLabel = showAddedDate ? formatAddedDate(track.created) : null;
+
+          return (
+            <div
+              key={`${track.id}-${idx}`}
+              onDoubleClick={() => onPlayTrack(track, idx)}
+              onClick={() => onPlayTrack(track, idx)}
+              className={`group grid cursor-pointer items-center gap-4 rounded-xl px-4 py-2.5 transition ${
+                showAddedDate
+                  ? "grid-cols-[minmax(0,2fr)_minmax(0,1.1fr)_minmax(0,1.1fr)_96px_84px]"
+                  : "grid-cols-[minmax(0,2.2fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_84px]"
+              } ${
+                isCurrent
+                  ? "glass-active-row text-white"
+                  : "border border-transparent hover:bg-white/[0.07] text-white/85"
+              }`}
+            >
+              {/* Track Cover + Title */}
+              <div className="flex min-w-0 items-center gap-3">
+                <div className="relative h-10 w-10 shrink-0 overflow-hidden rounded-lg border border-white/15 bg-white/10">
+                  {cover ? (
+                    <img
+                      src={cover}
+                      alt={track.title}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-full w-full items-center justify-center">
+                      <Music2 className="h-4 w-4 text-white/50" />
+                    </div>
+                  )}
+
+                  {/* Equalizer overlay on active playing track */}
+                  {isCurrent && isPlaying ? (
+                    <div className="absolute inset-0 flex items-center justify-center gap-[3px] bg-black/50 backdrop-blur-[2px]">
+                      <span className="h-3.5 w-[3px] origin-bottom rounded-full bg-white animate-eq-1" />
+                      <span className="h-4 w-[3px] origin-bottom rounded-full bg-white animate-eq-2" />
+                      <span className="h-3 w-[3px] origin-bottom rounded-full bg-white animate-eq-3" />
+                    </div>
+                  ) : (
+                    <div
+                      className={`absolute inset-0 flex items-center justify-center bg-black/45 transition-opacity ${
+                        isCurrent ? "opacity-100" : "opacity-0 group-hover:opacity-100"
+                      }`}
+                    >
+                      {isCurrent && isPlaying ? (
+                        <Pause className="h-4 w-4 fill-white text-white" />
+                      ) : (
+                        <Play className="h-4 w-4 fill-white text-white translate-x-[1px]" />
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`truncate text-[13.5px] font-medium ${
+                        isCurrent ? "text-white font-semibold" : "text-white/92"
+                      }`}
+                    >
+                      {track.title}
+                    </span>
+                    {badge && (
+                      <span className="shrink-0 rounded border border-white/15 bg-white/[0.08] px-1.5 py-[1px] text-[9.5px] font-semibold tracking-wider text-white/70">
+                        {badge}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Artist */}
+              <div className="truncate text-[13px] text-white/65 group-hover:text-white/85">
+                {track.artist}
+              </div>
+
+              {/* Album */}
+              <div className="truncate text-[13px] text-white/55 group-hover:text-white/80">
+                {track.album}
+              </div>
+
+              {/* Added Date */}
+              {showAddedDate && (
+                <div className="truncate text-right text-[11.5px] text-white/50">
+                  {addedLabel ?? "—"}
+                </div>
+              )}
+
+              {/* Duration + Queue Quick Add */}
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onAddToQueue(track);
+                  }}
+                  title="Kuyruğa ekle"
+                  className="opacity-0 group-hover:opacity-100 flex h-7 w-7 items-center justify-center rounded-lg text-white/65 hover:bg-white/15 hover:text-white transition"
+                >
+                  <ListPlus className="h-3.5 w-3.5" />
+                </button>
+                <span className="w-10 text-right text-xs tabular-nums text-white/55">
+                  {formatTime(track.duration)}
+                </span>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

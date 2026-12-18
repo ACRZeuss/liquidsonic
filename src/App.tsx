@@ -1,0 +1,1841 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
+import { ArrowLeft, ArrowUpDown, Disc3, Mic2, Music2, Play, Radio, Search, Sparkles } from "lucide-react";
+
+import { FloatingPlayer } from "./components/FloatingPlayer";
+import { FullscreenPlayer } from "./components/FullscreenPlayer";
+import { LoginModal } from "./components/LoginModal";
+import { PlaylistHero } from "./components/PlaylistHero";
+import { QueueLyricsDrawer } from "./components/QueueLyricsDrawer";
+import { Sidebar } from "./components/Sidebar";
+import { Titlebar } from "./components/Titlebar";
+import { TrackTable } from "./components/TrackTable";
+import {
+  getMockPlaylistDetail,
+  MOCK_ALBUMS,
+  MOCK_ARTISTS,
+  MOCK_PLAYLISTS,
+  MOCK_TRACKS,
+} from "./data/mockData";
+import { api, isTauriRuntime } from "./services/api";
+import type {
+  AlbumDetail,
+  AlbumSortKey,
+  AlbumSummary,
+  ArtistSummary,
+  CollectionView,
+  ConnectionState,
+  DiscordRpcStatus,
+  DiscordSettings,
+  NavSection,
+  PlaylistSummary,
+  RepeatMode,
+  SearchResults,
+  SongSortKey,
+  StructuredLyrics,
+  Track,
+} from "./types/music";
+import {
+  applyAmbientPalette,
+  DEFAULT_AMBIENT_PALETTE,
+  extractAmbientColors,
+} from "./utils/colorExtractor";
+import { formatAudioBadge, formatTotalDuration } from "./utils/format";
+
+const DISCORD_STORAGE_KEY = "liquidsonic.discord.settings";
+const LAST_PLAYBACK_STORAGE_KEY = "liquidsonic.lastPlayback.v1";
+
+interface SavedPlaybackState {
+  queue: Track[];
+  queueIndex: number;
+  volume: number;
+  isShuffled: boolean;
+  repeatMode: RepeatMode;
+}
+
+function loadSavedPlayback(serverKey: string): SavedPlaybackState | null {
+  try {
+    const raw = localStorage.getItem(LAST_PLAYBACK_STORAGE_KEY);
+    if (!raw) return null;
+    const all = JSON.parse(raw) as Record<string, SavedPlaybackState>;
+    const entry = all[serverKey];
+    if (!entry || !Array.isArray(entry.queue) || entry.queue.length === 0) return null;
+    const idx = Math.min(Math.max(0, entry.queueIndex ?? 0), entry.queue.length - 1);
+    return {
+      queue: entry.queue,
+      queueIndex: idx,
+      volume: typeof entry.volume === "number" ? Math.min(1, Math.max(0, entry.volume)) : 0.85,
+      isShuffled: Boolean(entry.isShuffled),
+      repeatMode:
+        entry.repeatMode === "all" || entry.repeatMode === "one" ? entry.repeatMode : "off",
+    };
+  } catch {
+    return null;
+  }
+}
+
+function savePlaybackState(serverKey: string, state: SavedPlaybackState): void {
+  if (!serverKey || state.queue.length === 0) return;
+  try {
+    const raw = localStorage.getItem(LAST_PLAYBACK_STORAGE_KEY);
+    const all: Record<string, SavedPlaybackState> = raw ? JSON.parse(raw) : {};
+    // Keep up to 100 tracks around current index so localStorage stays lean
+    const MAX_SAVED_QUEUE = 100;
+    let sliceStart = 0;
+    let trimmedQueue = state.queue;
+    let adjustedIndex = state.queueIndex;
+    if (state.queue.length > MAX_SAVED_QUEUE) {
+      sliceStart = Math.max(
+        0,
+        Math.min(state.queueIndex - 20, state.queue.length - MAX_SAVED_QUEUE)
+      );
+      trimmedQueue = state.queue.slice(sliceStart, sliceStart + MAX_SAVED_QUEUE);
+      adjustedIndex = state.queueIndex - sliceStart;
+    }
+    all[serverKey] = {
+      queue: trimmedQueue,
+      queueIndex: Math.min(Math.max(0, adjustedIndex), trimmedQueue.length - 1),
+      volume: state.volume,
+      isShuffled: state.isShuffled,
+      repeatMode: state.repeatMode,
+    };
+    localStorage.setItem(LAST_PLAYBACK_STORAGE_KEY, JSON.stringify(all));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function loadSavedDiscordSettings(): DiscordSettings {
+  try {
+    const raw = localStorage.getItem(DISCORD_STORAGE_KEY);
+    if (!raw) return { enabled: false, clientId: "" };
+    const parsed = JSON.parse(raw) as Partial<DiscordSettings>;
+    return {
+      enabled: Boolean(parsed.enabled),
+      clientId: typeof parsed.clientId === "string" ? parsed.clientId : "",
+    };
+  } catch {
+    return { enabled: false, clientId: "" };
+  }
+}
+
+const INITIAL_DEMO_CONNECTION: ConnectionState = {
+  mode: "demo",
+  serverUrl: "demo://liquidsonic",
+  username: "Demo Dinleyici",
+  serverType: "Demo Modu",
+  serverVersion: "1.16.1",
+};
+
+export default function App() {
+  const [connection, setConnection] = useState<ConnectionState>(INITIAL_DEMO_CONNECTION);
+  const [showLoginModal, setShowLoginModal] = useState(true);
+  const [loginModalTab, setLoginModalTab] = useState<"server" | "discord">("server");
+  const [discordSettings, setDiscordSettings] = useState<DiscordSettings>(() =>
+    loadSavedDiscordSettings()
+  );
+  const [discordStatus, setDiscordStatus] = useState<DiscordRpcStatus>({
+    enabled: false,
+    connected: false,
+    hasClientId: false,
+    error: null,
+  });
+  const [activeNav, setActiveNav] = useState<NavSection>("home");
+  const [searchQuery, setSearchQuery] = useState("");
+
+  // Library state
+  const [playlists, setPlaylists] = useState<PlaylistSummary[]>(MOCK_PLAYLISTS);
+  const [pinnedIds, setPinnedIds] = useState<string[]>(["mock-pl-1", "mock-pl-2", "mock-pl-3"]);
+  const [albums, setAlbums] = useState<AlbumSummary[]>(MOCK_ALBUMS);
+  const [recentPlayedAlbums, setRecentPlayedAlbums] = useState<AlbumSummary[]>(MOCK_ALBUMS);
+  const [artists, setArtists] = useState<ArtistSummary[]>(MOCK_ARTISTS);
+  const [selectedArtist, setSelectedArtist] = useState<{
+    artist: ArtistSummary;
+    albums: AlbumSummary[];
+  } | null>(null);
+  const [allSongs, setAllSongs] = useState<Track[]>(MOCK_TRACKS);
+  const [songSort, setSongSort] = useState<SongSortKey>("newest");
+  const [albumSort, setAlbumSort] = useState<AlbumSortKey>("newest");
+  const [visibleSongsCount, setVisibleSongsCount] = useState(100);
+  const [visibleAlbumsCount, setVisibleAlbumsCount] = useState(50);
+  const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(null);
+  const [activeCollection, setActiveCollection] = useState<CollectionView>(() => {
+    const first = getMockPlaylistDetail("mock-pl-1");
+    return {
+      kind: "playlist",
+      id: first.playlist.id,
+      title: first.playlist.name,
+      subtitle: first.playlist.genre ?? first.playlist.owner ?? "LiquidSonic",
+      meta: `${first.tracks.length} şarkı • ${formatTotalDuration(first.playlist.duration)} • ${first.playlist.changed ?? "Güncel"}`,
+      description: first.playlist.comment ?? "",
+      coverArt: first.playlist.coverArt,
+      tracks: first.tracks,
+    };
+  });
+  const [searchResults, setSearchResults] = useState<SearchResults | null>(null);
+  const [coverMap, setCoverMap] = useState<Record<string, string>>({});
+  const fetchingCoversRef = useRef<Set<string>>(new Set());
+  const coverQueueRef = useRef<string[]>([]);
+  const activeCoverFetchesRef = useRef<number>(0);
+
+  // Playback state (restored from localStorage for demo mode initially; overridden per server on connect)
+  const initialDemoSaved = useMemo(
+    () => loadSavedPlayback(INITIAL_DEMO_CONNECTION.serverUrl),
+    []
+  );
+  const [queue, setQueue] = useState<Track[]>(
+    () => initialDemoSaved?.queue ?? getMockPlaylistDetail("mock-pl-1").tracks
+  );
+  const [queueIndex, setQueueIndex] = useState<number>(() => initialDemoSaved?.queueIndex ?? 0);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [isLoadingAudio, setIsLoadingAudio] = useState(false);
+  const [positionSecs, setPositionSecs] = useState(0);
+  const [durationSecs, setDurationSecs] = useState(() => {
+    const q = initialDemoSaved?.queue ?? getMockPlaylistDetail("mock-pl-1").tracks;
+    const idx = initialDemoSaved?.queueIndex ?? 0;
+    return q[idx]?.duration ?? MOCK_TRACKS[0]?.duration ?? 248;
+  });
+  const [volume, setVolume] = useState(() => initialDemoSaved?.volume ?? 0.85);
+  const [isShuffled, setIsShuffled] = useState(() => initialDemoSaved?.isShuffled ?? false);
+  const [repeatMode, setRepeatMode] = useState<RepeatMode>(
+    () => initialDemoSaved?.repeatMode ?? "off"
+  );
+  const [audioError, setAudioError] = useState<string | null>(null);
+  const playbackHydratedRef = useRef<boolean>(!isTauriRuntime());
+
+  // Overlays & toast feedback
+  const [activeDrawer, setActiveDrawer] = useState<"queue" | "lyrics" | null>(null);
+  const [isFullscreenPlayer, setIsFullscreenPlayer] = useState(false);
+  const [structuredLyrics, setStructuredLyrics] = useState<StructuredLyrics | null>(null);
+  const [lyrics, setLyrics] = useState<string | null>(null);
+  const [loadingLyrics, setLoadingLyrics] = useState(false);
+  const [justAddedToQueue, setJustAddedToQueue] = useState(false);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const showToast = useCallback((msg: string) => {
+    setToastMessage(msg);
+    window.setTimeout(() => {
+      setToastMessage((prev) => (prev === msg ? null : prev));
+    }, 2200);
+  }, []);
+
+  const currentTrack = useMemo(
+    () => (queueIndex >= 0 && queueIndex < queue.length ? queue[queueIndex] : null),
+    [queue, queueIndex]
+  );
+
+  // Helper to resolve coverArt IDs or inline data URIs
+  const resolveCover = useCallback(
+    (coverArt?: string | null): string | null => {
+      if (!coverArt) return null;
+      if (coverArt.startsWith("data:") || coverArt.startsWith("http")) return coverArt;
+      return coverMap[coverArt] ?? null;
+    },
+    [coverMap]
+  );
+
+  const drainCoverQueue = useCallback(() => {
+    const MAX_CONCURRENT_COVERS = 4;
+    while (
+      activeCoverFetchesRef.current < MAX_CONCURRENT_COVERS &&
+      coverQueueRef.current.length > 0
+    ) {
+      const coverId = coverQueueRef.current.shift()!;
+      activeCoverFetchesRef.current += 1;
+      api
+        .getCoverArt(coverId, 400)
+        .then((dataUri) => {
+          setCoverMap((prev) => ({ ...prev, [coverId]: dataUri }));
+        })
+        .catch(() => {})
+        .finally(() => {
+          fetchingCoversRef.current.delete(coverId);
+          activeCoverFetchesRef.current -= 1;
+          drainCoverQueue();
+        });
+    }
+  }, []);
+
+  const ensureCoverArt = useCallback(
+    (coverId?: string | null, priority = false) => {
+      if (
+        !coverId ||
+        connection.mode !== "connected" ||
+        !isTauriRuntime() ||
+        coverId.startsWith("data:") ||
+        coverId.startsWith("http") ||
+        coverMap[coverId] ||
+        fetchingCoversRef.current.has(coverId)
+      ) {
+        return;
+      }
+      fetchingCoversRef.current.add(coverId);
+      if (priority) {
+        coverQueueRef.current.unshift(coverId);
+      } else {
+        coverQueueRef.current.push(coverId);
+      }
+      drainCoverQueue();
+    },
+    [connection.mode, coverMap, drainCoverQueue]
+  );
+
+  const sortedSongs = useMemo(() => {
+    const list = [...allSongs];
+    switch (songSort) {
+      case "newest":
+        list.sort((a, b) => (b.created ?? "").localeCompare(a.created ?? ""));
+        break;
+      case "title":
+        list.sort((a, b) => a.title.localeCompare(b.title, "tr"));
+        break;
+      case "artist":
+        list.sort(
+          (a, b) =>
+            a.artist.localeCompare(b.artist, "tr") || a.title.localeCompare(b.title, "tr")
+        );
+        break;
+      case "album":
+        list.sort(
+          (a, b) =>
+            a.album.localeCompare(b.album, "tr") ||
+            (a.trackNumber ?? 0) - (b.trackNumber ?? 0)
+        );
+        break;
+      case "duration":
+        list.sort((a, b) => b.duration - a.duration);
+        break;
+    }
+    return list;
+  }, [allSongs, songSort]);
+
+  const sortedAlbums = useMemo(() => {
+    const list = [...albums];
+    switch (albumSort) {
+      case "newest":
+        list.sort((a, b) => (b.created ?? "").localeCompare(a.created ?? ""));
+        break;
+      case "name":
+        list.sort((a, b) => a.name.localeCompare(b.name, "tr"));
+        break;
+      case "artist":
+        list.sort(
+          (a, b) => a.artist.localeCompare(b.artist, "tr") || a.name.localeCompare(b.name, "tr")
+        );
+        break;
+      case "year":
+        list.sort((a, b) => (b.year ?? 0) - (a.year ?? 0) || a.name.localeCompare(b.name, "tr"));
+        break;
+    }
+    return list;
+  }, [albums, albumSort]);
+
+  // Prefetch cover art with priority for current track & visible view so audio streaming isn't starved
+  useEffect(() => {
+    if (connection.mode !== "connected") return;
+    ensureCoverArt(currentTrack?.coverArt, true);
+    ensureCoverArt(activeCollection.coverArt, true);
+    playlists.slice(0, 12).forEach((p) => ensureCoverArt(p.coverArt));
+
+    if (activeNav === "home") {
+      albums.slice(0, 15).forEach((a) => ensureCoverArt(a.coverArt));
+      recentPlayedAlbums.slice(0, 15).forEach((a) => ensureCoverArt(a.coverArt));
+    } else if (activeNav === "albums" || activeNav === "recent") {
+      sortedAlbums.slice(0, visibleAlbumsCount).forEach((a) => ensureCoverArt(a.coverArt));
+    } else if (activeNav === "songs" || activeNav === "radio") {
+      sortedSongs.slice(0, Math.min(visibleSongsCount, 60)).forEach((t) => ensureCoverArt(t.coverArt));
+    } else if (activeNav === "artists") {
+      if (selectedArtist) {
+        selectedArtist.albums.slice(0, 30).forEach((a) => ensureCoverArt(a.coverArt));
+      } else {
+        artists.slice(0, 40).forEach((ar) => ensureCoverArt(ar.coverArt));
+      }
+    } else {
+      activeCollection.tracks.slice(0, 24).forEach((t) => ensureCoverArt(t.coverArt));
+    }
+  }, [
+    connection.mode,
+    activeNav,
+    playlists,
+    albums,
+    recentPlayedAlbums,
+    sortedAlbums,
+    sortedSongs,
+    visibleAlbumsCount,
+    visibleSongsCount,
+    artists,
+    selectedArtist,
+    activeCollection,
+    currentTrack,
+    ensureCoverArt,
+  ]);
+
+  // Dynamic ambient radial background extraction from playing track or viewed collection cover
+  const ambientCoverSrc = useMemo(() => {
+    const viewingCollection = activeNav === "playlist" || activeNav === "album";
+    const targetCover =
+      (isPlaying || !viewingCollection) && currentTrack?.coverArt
+        ? currentTrack.coverArt
+        : activeCollection.coverArt ?? currentTrack?.coverArt;
+    return resolveCover(targetCover);
+  }, [activeNav, isPlaying, currentTrack, activeCollection, resolveCover]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!ambientCoverSrc) {
+      applyAmbientPalette(DEFAULT_AMBIENT_PALETTE);
+      return;
+    }
+    extractAmbientColors(ambientCoverSrc).then((palette) => {
+      if (!cancelled) {
+        applyAmbientPalette(palette);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [ambientCoverSrc]);
+
+  // Persist last played track & queue per server whenever playback metadata changes
+  useEffect(() => {
+    if (!playbackHydratedRef.current || queue.length === 0) return;
+    savePlaybackState(connection.serverUrl, {
+      queue,
+      queueIndex,
+      volume,
+      isShuffled,
+      repeatMode,
+    });
+  }, [connection.serverUrl, queue, queueIndex, volume, isShuffled, repeatMode]);
+
+  // Load real Subsonic library data after connecting, opening on Home & restoring last played track
+  const loadConnectedLibrary = useCallback(async (serverUrl: string) => {
+    try {
+      const saved = loadSavedPlayback(serverUrl);
+      if (saved) {
+        setQueue(saved.queue);
+        setQueueIndex(saved.queueIndex);
+        setPositionSecs(0);
+        setDurationSecs(saved.queue[saved.queueIndex]?.duration ?? 0);
+        setVolume(saved.volume);
+        setIsShuffled(saved.isShuffled);
+        setRepeatMode(saved.repeatMode);
+        if (isTauriRuntime()) {
+          api.audioSetVolume(saved.volume).catch(() => {});
+        }
+      }
+
+      // Always land on Home view on startup
+      setSelectedPlaylistId(null);
+      setSelectedArtist(null);
+      setActiveNav("home");
+
+      const [pls, recentPlayed, fullAlbums, fullArtists, fullSongs] = await Promise.all([
+        api.getPlaylists().catch(() => [] as PlaylistSummary[]),
+        api.getAlbumList2("recent", 24, 0).catch(() => [] as AlbumSummary[]),
+        api.getAllAlbums("newest", 1500).catch(() => [] as AlbumSummary[]),
+        api.getArtists().catch(() => [] as ArtistSummary[]),
+        api.getAllSongs(3000).catch(() => [] as Track[]),
+      ]);
+
+      const effectiveAlbums = fullAlbums.length > 0 ? fullAlbums : recentPlayed;
+      setPlaylists(pls);
+      setPinnedIds(pls.slice(0, 3).map((p) => p.id));
+      setAlbums(effectiveAlbums);
+      setRecentPlayedAlbums(recentPlayed.length > 0 ? recentPlayed : effectiveAlbums.slice(0, 20));
+      setVisibleAlbumsCount(50);
+      setVisibleSongsCount(100);
+
+      if (fullArtists.length > 0) {
+        setArtists(fullArtists);
+      } else {
+        const artistMap = new Map<string, ArtistSummary>();
+        for (const alb of effectiveAlbums) {
+          if (!artistMap.has(alb.artist)) {
+            artistMap.set(alb.artist, {
+              id: alb.artist,
+              name: alb.artist,
+              albumCount: 1,
+              coverArt: alb.coverArt,
+            });
+          } else {
+            artistMap.get(alb.artist)!.albumCount += 1;
+          }
+        }
+        setArtists(Array.from(artistMap.values()));
+      }
+
+      if (fullSongs.length > 0) {
+        setAllSongs(fullSongs);
+        if (!saved) {
+          setQueue(fullSongs.slice(0, 100));
+          setQueueIndex(0);
+          setDurationSecs(fullSongs[0].duration);
+        }
+      }
+
+      // Pre-populate active collection in background without switching away from Home
+      if (pls.length > 0) {
+        const detail = await api.getPlaylist(pls[0].id);
+        setActiveCollection({
+          kind: "playlist",
+          id: detail.playlist.id,
+          title: detail.playlist.name,
+          subtitle: detail.playlist.owner ? `${detail.playlist.owner} • Subsonic` : "Çalma Listesi",
+          meta: `${detail.tracks.length} şarkı • ${formatTotalDuration(detail.playlist.duration)}`,
+          description: detail.playlist.comment ?? "Navidrome çalma listenizden kayıpsız akış.",
+          coverArt: detail.playlist.coverArt ?? detail.tracks[0]?.coverArt,
+          tracks: detail.tracks,
+        });
+        if (fullSongs.length === 0) {
+          setAllSongs(detail.tracks);
+          if (!saved && detail.tracks.length > 0) {
+            setQueue(detail.tracks);
+            setQueueIndex(0);
+            setDurationSecs(detail.tracks[0].duration);
+          }
+        }
+      } else if (effectiveAlbums.length > 0) {
+        const detail = await api.getAlbum(effectiveAlbums[0].id);
+        setActiveCollection({
+          kind: "album",
+          id: detail.album.id,
+          title: detail.album.name,
+          subtitle: `${detail.album.artist}${detail.album.genre ? ` • ${detail.album.genre}` : ""}`,
+          meta: `${detail.tracks.length} şarkı • ${formatTotalDuration(detail.album.duration)}${detail.album.year ? ` • ${detail.album.year}` : ""}`,
+          description: "Kütüphanenizden son eklenen albüm.",
+          coverArt: detail.album.coverArt,
+          tracks: detail.tracks,
+        });
+        if (fullSongs.length === 0) {
+          setAllSongs(detail.tracks);
+          if (!saved && detail.tracks.length > 0) {
+            setQueue(detail.tracks);
+            setQueueIndex(0);
+            setDurationSecs(detail.tracks[0].duration);
+          }
+        }
+      }
+      playbackHydratedRef.current = true;
+    } catch (err) {
+      playbackHydratedRef.current = true;
+      setAudioError(`Kütüphane yüklenemedi: ${String(err)}`);
+    }
+  }, []);
+
+  // Attempt keyring session auto-restore & Discord RPC initialization on mount
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    if (discordSettings.enabled || discordSettings.clientId) {
+      api
+        .discordConfigure(discordSettings.enabled, discordSettings.clientId)
+        .then(setDiscordStatus)
+        .catch(() => {});
+    }
+    api
+      .restoreSession()
+      .then((res) => {
+        if (res) {
+          const [info, ping] = res;
+          setConnection({
+            mode: "connected",
+            serverUrl: info.serverUrl,
+            username: info.username,
+            serverType: ping.serverType ?? "Navidrome",
+            serverVersion: ping.serverVersion,
+          });
+          setShowLoginModal(false);
+          loadConnectedLibrary(info.serverUrl);
+        } else {
+          playbackHydratedRef.current = true;
+        }
+      })
+      .catch(() => {
+        playbackHydratedRef.current = true;
+        // Keep login modal open so user can connect or choose Demo Mode
+      });
+  }, [loadConnectedLibrary]);
+
+  // Periodically refresh Discord RPC connection status while enabled
+  useEffect(() => {
+    if (!isTauriRuntime() || !discordSettings.enabled) return;
+    const interval = window.setInterval(() => {
+      api.discordStatus().then(setDiscordStatus).catch(() => {});
+    }, 5000);
+    return () => window.clearInterval(interval);
+  }, [discordSettings.enabled]);
+
+  // Push Discord Rich Presence updates on track change or play/pause transition
+  const positionRef = useRef(0);
+  positionRef.current = positionSecs;
+
+  const pushDiscordPresence = useCallback(
+    (track: Track | null, playing: boolean, posSecs: number, durSecs: number) => {
+      if (!isTauriRuntime() || !discordSettings.enabled) return;
+      if (!track || !playing) {
+        api.discordClearPresence().catch(() => {});
+        return;
+      }
+      api
+        .discordUpdatePresence({
+          title: track.title,
+          artist: track.artist,
+          album: track.album,
+          formatBadge: formatAudioBadge(track.suffix, track.bitRate),
+          positionSecs: posSecs,
+          durationSecs: durSecs > 0 ? durSecs : track.duration,
+          isPlaying: playing,
+        })
+        .catch(() => {});
+    },
+    [discordSettings.enabled]
+  );
+
+  useEffect(() => {
+    pushDiscordPresence(currentTrack, isPlaying, positionRef.current, durationSecs);
+  }, [currentTrack, isPlaying, durationSecs, pushDiscordPresence]);
+
+  // Core playback starter for a track inside a queue
+  const startTrackAtIndex = useCallback(
+    async (newQueue: Track[], index: number) => {
+      if (index < 0 || index >= newQueue.length) return;
+      const track = newQueue[index];
+      setQueue(newQueue);
+      setQueueIndex(index);
+      setPositionSecs(0);
+      setDurationSecs(track.duration);
+      setAudioError(null);
+
+      if (connection.mode === "connected" && isTauriRuntime()) {
+        setIsLoadingAudio(true);
+        try {
+          await api.audioPlayTrack(track.id, track.duration);
+        } catch (err) {
+          setAudioError(String(err));
+          setIsPlaying(false);
+          setIsLoadingAudio(false);
+        }
+      } else {
+        // Demo Mode smooth playback simulation
+        setIsLoadingAudio(false);
+        setIsPlaying(true);
+      }
+    },
+    [connection.mode]
+  );
+
+  const handleTogglePlay = useCallback(async () => {
+    if (!currentTrack) {
+      if (activeCollection.tracks.length > 0) {
+        await startTrackAtIndex(activeCollection.tracks, 0);
+      }
+      return;
+    }
+
+    if (connection.mode === "connected" && isTauriRuntime()) {
+      try {
+        const status = await api.audioStatus();
+        if (status.trackId !== currentTrack.id) {
+          await startTrackAtIndex(queue, queueIndex);
+          return;
+        }
+        if (isPlaying) {
+          await api.audioPause();
+          setIsPlaying(false);
+        } else {
+          await api.audioResume();
+          setIsPlaying(true);
+        }
+      } catch (err) {
+        setAudioError(String(err));
+      }
+    } else {
+      setIsPlaying((prev) => !prev);
+    }
+  }, [currentTrack, activeCollection.tracks, connection.mode, isPlaying, queue, queueIndex, startTrackAtIndex]);
+
+  const handleNext = useCallback(async () => {
+    if (queue.length === 0) return;
+    if (repeatMode === "one") {
+      await startTrackAtIndex(queue, queueIndex);
+      return;
+    }
+    let nextIdx = queueIndex + 1;
+    if (isShuffled && queue.length > 1) {
+      do {
+        nextIdx = Math.floor(Math.random() * queue.length);
+      } while (nextIdx === queueIndex);
+    } else if (nextIdx >= queue.length) {
+      if (repeatMode === "all") {
+        nextIdx = 0;
+      } else {
+        setIsPlaying(false);
+        return;
+      }
+    }
+    await startTrackAtIndex(queue, nextIdx);
+  }, [queue, queueIndex, isShuffled, repeatMode, startTrackAtIndex]);
+
+  const handlePrevious = useCallback(async () => {
+    if (queue.length === 0) return;
+    if (positionSecs > 4) {
+      setPositionSecs(0);
+      if (connection.mode === "connected" && isTauriRuntime()) {
+        await api.audioSeek(0).catch(() => {});
+      }
+      return;
+    }
+    const prevIdx = queueIndex > 0 ? queueIndex - 1 : queue.length - 1;
+    await startTrackAtIndex(queue, prevIdx);
+  }, [queue, queueIndex, positionSecs, connection.mode, startTrackAtIndex]);
+
+  const handleSeek = useCallback(
+    async (secs: number) => {
+      setPositionSecs(secs);
+      if (connection.mode === "connected" && isTauriRuntime()) {
+        await api.audioSeek(secs).catch(() => {});
+      }
+      if (currentTrack && isPlaying) {
+        pushDiscordPresence(currentTrack, true, secs, durationSecs);
+      }
+    },
+    [connection.mode, currentTrack, isPlaying, durationSecs, pushDiscordPresence]
+  );
+
+  const handleVolumeChange = useCallback(
+    async (vol: number) => {
+      setVolume(vol);
+      if (connection.mode === "connected" && isTauriRuntime()) {
+        await api.audioSetVolume(vol).catch(() => {});
+      }
+    },
+    [connection.mode]
+  );
+
+  // Sync playback position: Rust audio polling when connected, smooth timer in Demo Mode
+  const handleNextRef = useRef(handleNext);
+  handleNextRef.current = handleNext;
+
+  useEffect(() => {
+    if (connection.mode === "connected" && isTauriRuntime()) {
+      const pollMs = isLoadingAudio ? 120 : 300;
+      const interval = window.setInterval(async () => {
+        try {
+          const st = await api.audioStatus();
+          setIsPlaying(st.isPlaying);
+          setIsLoadingAudio(st.isLoading);
+          setPositionSecs(st.positionSecs);
+          if (st.durationSecs > 0) setDurationSecs(st.durationSecs);
+          if (st.error) setAudioError(st.error);
+        } catch {
+          // ignore transient poll errors
+        }
+      }, pollMs);
+      return () => window.clearInterval(interval);
+    } else {
+      if (!isPlaying) return;
+      const interval = window.setInterval(() => {
+        setPositionSecs((prev) => {
+          const next = prev + 0.5;
+          const dur = durationSecs > 0 ? durationSecs : currentTrack?.duration ?? 240;
+          if (next >= dur) {
+            handleNextRef.current();
+            return 0;
+          }
+          return next;
+        });
+      }, 500);
+      return () => window.clearInterval(interval);
+    }
+  }, [connection.mode, isPlaying, isLoadingAudio, durationSecs, currentTrack]);
+
+  // Preload next track in background once current track starts playing for instant Next switching
+  useEffect(() => {
+    if (connection.mode !== "connected" || !isTauriRuntime() || !isPlaying || isLoadingAudio) {
+      return;
+    }
+    const nextIdx = queueIndex + 1;
+    if (nextIdx >= queue.length) return;
+    const nextTrack = queue[nextIdx];
+    if (!nextTrack) return;
+
+    const timer = window.setTimeout(() => {
+      api.audioPreloadTrack(nextTrack.id).catch(() => {});
+    }, 1500);
+
+    return () => window.clearTimeout(timer);
+  }, [connection.mode, isPlaying, isLoadingAudio, queue, queueIndex]);
+
+  // Listen to global media shortcuts, tray actions, and Rust audio track-ended events
+  const togglePlayRef = useRef(handleTogglePlay);
+  togglePlayRef.current = handleTogglePlay;
+  const prevRef = useRef(handlePrevious);
+  prevRef.current = handlePrevious;
+
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    const unlisteners: Promise<() => void>[] = [
+      listen("media://play-pause", () => {
+        togglePlayRef.current();
+      }),
+      listen("media://next", () => {
+        handleNextRef.current();
+      }),
+      listen("media://previous", () => {
+        prevRef.current();
+      }),
+      listen("audio://track-ended", () => {
+        handleNextRef.current();
+      }),
+    ];
+    return () => {
+      unlisteners.forEach((p) => p.then((unlisten) => unlisten()).catch(() => {}));
+    };
+  }, []);
+
+  // Fetch synced/plain lyrics when lyrics drawer OR Fullscreen Player is open
+  useEffect(() => {
+    if ((activeDrawer !== "lyrics" && !isFullscreenPlayer) || !currentTrack) return;
+    if (connection.mode === "demo") {
+      const raw = currentTrack.lyrics ?? null;
+      setLyrics(raw);
+      if (raw) {
+        const rawLines = raw.split("\n").map((t) => t.trim());
+        const stepMs = Math.max(3500, Math.floor((currentTrack.duration * 1000) / Math.max(1, rawLines.length + 1)));
+        setStructuredLyrics({
+          synced: true,
+          source: "demo",
+          lines: rawLines.map((text, idx) => ({
+            startMs: (idx + 1) * stepMs,
+            text,
+          })),
+        });
+      } else {
+        setStructuredLyrics(null);
+      }
+      setLoadingLyrics(false);
+      return;
+    }
+    if (!isTauriRuntime()) return;
+    let cancelled = false;
+    setLoadingLyrics(true);
+    setStructuredLyrics(null);
+    api
+      .getStructuredLyrics(
+        currentTrack.id,
+        currentTrack.artist,
+        currentTrack.title,
+        currentTrack.album,
+        currentTrack.duration
+      )
+      .then((res) => {
+        if (!cancelled) {
+          setStructuredLyrics(res);
+          setLyrics(res ? res.lines.map((l) => l.text).join("\n") : null);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setStructuredLyrics(null);
+          setLyrics(null);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingLyrics(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeDrawer, isFullscreenPlayer, currentTrack, connection.mode]);
+
+  // Search handler — ONLY fetches results when query or connection mode changes; never hijacks navigation
+  const ensureCoverArtRef = useRef(ensureCoverArt);
+  ensureCoverArtRef.current = ensureCoverArt;
+
+  const handleSearchChange = useCallback((nextQuery: string) => {
+    setSearchQuery(nextQuery);
+    if (nextQuery.trim()) {
+      setActiveNav("search");
+    } else {
+      setSearchResults(null);
+      setActiveNav((prev) => (prev === "search" ? "home" : prev));
+    }
+  }, []);
+
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (!q) {
+      setSearchResults(null);
+      return;
+    }
+
+    const timer = window.setTimeout(async () => {
+      if (connection.mode === "connected" && isTauriRuntime()) {
+        try {
+          const res = await api.search3(q);
+          setSearchResults(res);
+          res.albums.slice(0, 10).forEach((a) => ensureCoverArtRef.current(a.coverArt));
+          res.songs.slice(0, 15).forEach((s) => ensureCoverArtRef.current(s.coverArt));
+        } catch {
+          setSearchResults({ artists: [], albums: [], songs: [] });
+        }
+      } else {
+        const lower = q.toLowerCase();
+        setSearchResults({
+          artists: MOCK_ARTISTS.filter((a) => a.name.toLowerCase().includes(lower)),
+          albums: MOCK_ALBUMS.filter(
+            (a) =>
+              a.name.toLowerCase().includes(lower) || a.artist.toLowerCase().includes(lower)
+          ),
+          songs: MOCK_TRACKS.filter(
+            (t) =>
+              t.title.toLowerCase().includes(lower) ||
+              t.artist.toLowerCase().includes(lower) ||
+              t.album.toLowerCase().includes(lower)
+          ),
+        });
+      }
+    }, 220);
+
+    return () => window.clearTimeout(timer);
+  }, [searchQuery, connection.mode]);
+
+  // Selection handlers
+  const handleSelectPlaylist = async (id: string) => {
+    setSelectedPlaylistId(id);
+    setActiveNav("playlist");
+    if (connection.mode === "connected" && isTauriRuntime()) {
+      try {
+        const detail = await api.getPlaylist(id);
+        setActiveCollection({
+          kind: "playlist",
+          id: detail.playlist.id,
+          title: detail.playlist.name,
+          subtitle: detail.playlist.owner ? `${detail.playlist.owner} • Çalma Listesi` : "Çalma Listesi",
+          meta: `${detail.tracks.length} şarkı • ${formatTotalDuration(detail.playlist.duration)}`,
+          description: detail.playlist.comment ?? "Navidrome çalma listeniz.",
+          coverArt: detail.playlist.coverArt ?? detail.tracks[0]?.coverArt,
+          tracks: detail.tracks,
+        });
+      } catch (err) {
+        setAudioError(String(err));
+      }
+    } else {
+      const detail = getMockPlaylistDetail(id);
+      setActiveCollection({
+        kind: "playlist",
+        id: detail.playlist.id,
+        title: detail.playlist.name,
+        subtitle: detail.playlist.genre ?? detail.playlist.owner ?? "LiquidSonic",
+        meta: `${detail.tracks.length} şarkı • ${formatTotalDuration(detail.playlist.duration)} • ${detail.playlist.changed ?? "Güncel"}`,
+        description: detail.playlist.comment ?? "",
+        coverArt: detail.playlist.coverArt,
+        tracks: detail.tracks,
+      });
+    }
+  };
+
+  const handleSelectAlbum = async (album: AlbumSummary) => {
+    setSelectedPlaylistId(null);
+    setActiveNav("album");
+    if (connection.mode === "connected" && isTauriRuntime()) {
+      try {
+        const detail = await api.getAlbum(album.id);
+        setActiveCollection({
+          kind: "album",
+          id: detail.album.id,
+          title: detail.album.name,
+          subtitle: `${detail.album.artist}${detail.album.genre ? ` • ${detail.album.genre}` : ""}`,
+          meta: `${detail.tracks.length} şarkı • ${formatTotalDuration(detail.album.duration)}${detail.album.year ? ` • ${detail.album.year}` : ""}`,
+          description: `${detail.album.artist} sanatçısının kayıpsız albüm sürümü.`,
+          coverArt: detail.album.coverArt,
+          tracks: detail.tracks,
+        });
+      } catch (err) {
+        setAudioError(String(err));
+      }
+    } else {
+      const albumTracks = MOCK_TRACKS.filter((t) => t.albumId === album.id);
+      setActiveCollection({
+        kind: "album",
+        id: album.id,
+        title: album.name,
+        subtitle: `${album.artist}${album.genre ? ` • ${album.genre}` : ""}`,
+        meta: `${albumTracks.length} şarkı • ${formatTotalDuration(album.duration)}${album.year ? ` • ${album.year}` : ""}`,
+        description: `${album.artist} — yüksek kaliteli FLAC/ALAC stüdyo kaydı.`,
+        coverArt: album.coverArt,
+        tracks: albumTracks.length > 0 ? albumTracks : MOCK_TRACKS.slice(0, 4),
+      });
+    }
+  };
+
+  const handleSelectArtist = async (artist: ArtistSummary) => {
+    setActiveNav("artists");
+    if (connection.mode === "connected" && isTauriRuntime()) {
+      try {
+        const artistAlbums = await api.getArtistAlbums(artist.id);
+        setSelectedArtist({ artist, albums: artistAlbums });
+      } catch {
+        setSelectedArtist({
+          artist,
+          albums: albums.filter((a) => a.artist === artist.name),
+        });
+      }
+    } else {
+      setSelectedArtist({
+        artist,
+        albums: MOCK_ALBUMS.filter((a) => a.artist === artist.name),
+      });
+    }
+  };
+
+  const handleConnectServer = async (
+    serverUrl: string,
+    username: string,
+    password: string,
+    remember: boolean
+  ) => {
+    if (!isTauriRuntime()) {
+      throw new Error("Sunucu bağlantısı masaüstü (Tauri) ortamında çalışır. Demo Modunu deneyebilirsiniz.");
+    }
+    const ping = await api.connectServer(serverUrl, username, password, remember);
+    setConnection({
+      mode: "connected",
+      serverUrl,
+      username,
+      serverType: ping.serverType ?? "Navidrome",
+      serverVersion: ping.serverVersion,
+    });
+    setCoverMap({});
+    playbackHydratedRef.current = false;
+    await loadConnectedLibrary(serverUrl);
+  };
+
+  const handleUseDemo = () => {
+    setConnection(INITIAL_DEMO_CONNECTION);
+    setPlaylists(MOCK_PLAYLISTS);
+    setPinnedIds(["mock-pl-1", "mock-pl-2", "mock-pl-3"]);
+    setAlbums(MOCK_ALBUMS);
+    setArtists(MOCK_ARTISTS);
+    setAllSongs(MOCK_TRACKS);
+    setSelectedPlaylistId(null);
+    setActiveNav("home");
+    const savedDemo = loadSavedPlayback(INITIAL_DEMO_CONNECTION.serverUrl);
+    if (savedDemo) {
+      setQueue(savedDemo.queue);
+      setQueueIndex(savedDemo.queueIndex);
+      setDurationSecs(savedDemo.queue[savedDemo.queueIndex]?.duration ?? 248);
+    }
+    playbackHydratedRef.current = true;
+  };
+
+  const handleDisconnect = async () => {
+    if (isTauriRuntime()) {
+      await api.disconnectServer().catch(() => {});
+      await api.discordClearPresence().catch(() => {});
+    }
+    setIsPlaying(false);
+    handleUseDemo();
+  };
+
+  // Refresh playlists, albums, artists, active view & cover cache without interrupting playback
+  const handleRefreshLibrary = useCallback(async () => {
+    if (isRefreshing) return;
+    setIsRefreshing(true);
+    setAudioError(null);
+
+    try {
+      if (connection.mode !== "connected" || !isTauriRuntime()) {
+        showToast("Demo kütüphanesi güncel");
+        return;
+      }
+
+      // Clear Rust & React cover caches so updated artwork reloads fresh
+      await api.clearCoverCache().catch(() => {});
+      coverQueueRef.current = [];
+      fetchingCoversRef.current.clear();
+      setCoverMap({});
+
+      const [pls, recentPlayed, fullAlbums, fullArtists, fullSongs] = await Promise.all([
+        api.getPlaylists(),
+        api.getAlbumList2("recent", 24, 0),
+        api.getAllAlbums("newest", 1500),
+        api.getArtists().catch(() => [] as ArtistSummary[]),
+        api.getAllSongs(3000).catch(() => [] as Track[]),
+      ]);
+
+      const effectiveAlbums = fullAlbums.length > 0 ? fullAlbums : recentPlayed;
+      setPlaylists(pls);
+      setPinnedIds((prev) => {
+        const valid = prev.filter((id) => pls.some((p) => p.id === id));
+        return valid.length > 0 ? valid : pls.slice(0, 3).map((p) => p.id);
+      });
+      setAlbums(effectiveAlbums);
+      setRecentPlayedAlbums(recentPlayed.length > 0 ? recentPlayed : effectiveAlbums.slice(0, 20));
+      if (fullSongs.length > 0) {
+        setAllSongs(fullSongs);
+      }
+
+      if (fullArtists.length > 0) {
+        setArtists(fullArtists);
+      } else {
+        const artistMap = new Map<string, ArtistSummary>();
+        for (const alb of effectiveAlbums) {
+          if (!artistMap.has(alb.artist)) {
+            artistMap.set(alb.artist, {
+              id: alb.artist,
+              name: alb.artist,
+              albumCount: 1,
+              coverArt: alb.coverArt,
+            });
+          } else {
+            artistMap.get(alb.artist)!.albumCount += 1;
+          }
+        }
+        setArtists(Array.from(artistMap.values()));
+      }
+
+      // Refresh the currently viewed playlist, album, or search results in-place
+      if (activeNav === "playlist" && activeCollection.kind === "playlist") {
+        const stillExists = pls.some((p) => p.id === activeCollection.id);
+        const targetId = stillExists ? activeCollection.id : pls[0]?.id;
+        if (targetId) {
+          const detail = await api.getPlaylist(targetId);
+          setSelectedPlaylistId(detail.playlist.id);
+          setActiveCollection({
+            kind: "playlist",
+            id: detail.playlist.id,
+            title: detail.playlist.name,
+            subtitle: detail.playlist.owner ? `${detail.playlist.owner} • Çalma Listesi` : "Çalma Listesi",
+            meta: `${detail.tracks.length} şarkı • ${formatTotalDuration(detail.playlist.duration)}`,
+            description: detail.playlist.comment ?? "Navidrome çalma listeniz.",
+            coverArt: detail.playlist.coverArt ?? detail.tracks[0]?.coverArt,
+            tracks: detail.tracks,
+          });
+        }
+      } else if (activeNav === "album" && activeCollection.kind === "album") {
+        const detail: AlbumDetail = await api.getAlbum(activeCollection.id);
+        setActiveCollection({
+          kind: "album",
+          id: detail.album.id,
+          title: detail.album.name,
+          subtitle: `${detail.album.artist}${detail.album.genre ? ` • ${detail.album.genre}` : ""}`,
+          meta: `${detail.tracks.length} şarkı • ${formatTotalDuration(detail.album.duration)}${detail.album.year ? ` • ${detail.album.year}` : ""}`,
+          description: `${detail.album.artist} sanatçısının kayıpsız albüm sürümü.`,
+          coverArt: detail.album.coverArt,
+          tracks: detail.tracks,
+        });
+      } else if (activeNav === "search" && searchQuery.trim()) {
+        const res = await api.search3(searchQuery.trim());
+        setSearchResults(res);
+      }
+
+      showToast(
+        `Yenilendi • ${effectiveAlbums.length} albüm, ${fullSongs.length || allSongs.length} şarkı`
+      );
+    } catch (err) {
+      setAudioError(`Yenileme başarısız: ${String(err)}`);
+    } finally {
+      setIsRefreshing(false);
+    }
+  }, [isRefreshing, connection.mode, activeNav, activeCollection, searchQuery, showToast]);
+
+  // Intercept F5 / Ctrl+R to refresh Navidrome library instead of reloading the whole WebView
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "F5" || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "r")) {
+        e.preventDefault();
+        handleRefreshLibrary();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [handleRefreshLibrary]);
+
+  const handleOpenSettings = (tab: "server" | "discord" = "server") => {
+    setLoginModalTab(tab);
+    setShowLoginModal(true);
+  };
+
+  const handleSaveDiscordSettings = async (next: DiscordSettings) => {
+    setDiscordSettings(next);
+    try {
+      localStorage.setItem(DISCORD_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // ignore storage errors
+    }
+    if (isTauriRuntime()) {
+      const status = await api.discordConfigure(next.enabled, next.clientId);
+      setDiscordStatus(status);
+      // Give the IPC worker a moment to establish handshake, then refresh status & push active song
+      window.setTimeout(async () => {
+        const fresh = await api.discordStatus().catch(() => status);
+        setDiscordStatus(fresh);
+        if (next.enabled && currentTrack && isPlaying) {
+          api
+            .discordUpdatePresence({
+              title: currentTrack.title,
+              artist: currentTrack.artist,
+              album: currentTrack.album,
+              formatBadge: formatAudioBadge(currentTrack.suffix, currentTrack.bitRate),
+              positionSecs: positionRef.current,
+              durationSecs: durationSecs > 0 ? durationSecs : currentTrack.duration,
+              isPlaying: true,
+            })
+            .catch(() => {});
+        }
+      }, 600);
+    }
+  };
+
+  const handleAddToQueue = (track: Track) => {
+    setQueue((prev) => [...prev, track]);
+  };
+
+  const handleAddCollectionToQueue = () => {
+    if (activeCollection.tracks.length === 0) return;
+    setQueue((prev) => [...prev, ...activeCollection.tracks]);
+    setJustAddedToQueue(true);
+    window.setTimeout(() => setJustAddedToQueue(false), 1600);
+  };
+
+  const handleTogglePin = (playlistId: string) => {
+    setPinnedIds((prev) =>
+      prev.includes(playlistId) ? prev.filter((id) => id !== playlistId) : [...prev, playlistId]
+    );
+  };
+
+  const handleShufflePlayCollection = () => {
+    if (activeCollection.tracks.length === 0) return;
+    const shuffled = [...activeCollection.tracks].sort(() => Math.random() - 0.5);
+    setIsShuffled(true);
+    startTrackAtIndex(shuffled, 0);
+  };
+
+  const handleStartRadio = () => {
+    const pool = allSongs.length > 0 ? allSongs : MOCK_TRACKS;
+    const shuffled = [...pool].sort(() => Math.random() - 0.5);
+    startTrackAtIndex(shuffled, 0);
+  };
+
+  const cycleRepeat = () => {
+    setRepeatMode((prev) => (prev === "off" ? "all" : prev === "all" ? "one" : "off"));
+  };
+
+  const toggleDrawer = (drawer: "queue" | "lyrics") => {
+    setActiveDrawer((prev) => (prev === drawer ? null : drawer));
+  };
+
+  const renderAlbumGrid = (title: string, items: AlbumSummary[]) => (
+    <div className="flex flex-col gap-5">
+      <div className="flex items-center justify-between">
+        <h2 className="text-2xl font-bold tracking-tight text-white">{title}</h2>
+        <span className="text-xs text-white/50">{items.length} albüm</span>
+      </div>
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
+        {items.map((album) => {
+          const cover = resolveCover(album.coverArt);
+          return (
+            <button
+              key={album.id}
+              onClick={() => handleSelectAlbum(album)}
+              className="glass-card group flex flex-col gap-2.5 rounded-2xl p-3 text-left hover:bg-white/12 transition"
+            >
+              <div className="relative aspect-square w-full overflow-hidden rounded-xl border border-white/15 bg-white/10">
+                {cover ? (
+                  <img
+                    src={cover}
+                    alt={album.name}
+                    className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                  />
+                ) : (
+                  <div className="flex h-full w-full items-center justify-center">
+                    <Disc3 className="h-10 w-10 text-white/40" />
+                  </div>
+                )}
+                <div className="absolute bottom-2 right-2 flex h-9 w-9 translate-y-1 items-center justify-center rounded-full bg-white text-[#0b0916] opacity-0 shadow-lg transition group-hover:translate-y-0 group-hover:opacity-100">
+                  <Play className="h-4 w-4 fill-current translate-x-[1px]" />
+                </div>
+              </div>
+              <div className="min-w-0">
+                <div className="truncate text-[13px] font-semibold text-white">{album.name}</div>
+                <div className="truncate text-[11.5px] text-white/55">
+                  {album.artist}
+                  {album.year ? ` • ${album.year}` : ""}
+                </div>
+              </div>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="relative flex h-screen w-screen flex-col overflow-hidden text-white">
+      {/* Dynamic Liquid Glass Ambient Radial Background */}
+      <div className="liquid-ambient-bg" aria-hidden="true">
+        <div className="liquid-ambient-orb-1 animate-ambient-drift" />
+        <div className="liquid-ambient-orb-2 animate-ambient-drift" />
+        <div className="liquid-ambient-vignette" />
+      </div>
+
+      {/* Custom Frameless Titlebar */}
+      <Titlebar
+        connection={connection}
+        discordStatus={discordStatus}
+        isRefreshing={isRefreshing}
+        onRefresh={handleRefreshLibrary}
+        onOpenLogin={handleOpenSettings}
+      />
+
+      {/* Subtle Liquid Glass Toast Notification */}
+      {toastMessage && (
+        <div className="glass-floating pointer-events-none fixed right-5 top-14 z-50 rounded-full px-4 py-1.5 text-xs font-medium text-white/95">
+          {toastMessage}
+        </div>
+      )}
+
+      {/* Main Split Workspace */}
+      <div className="relative z-10 flex min-h-0 flex-1 overflow-hidden">
+        <Sidebar
+          activeNav={activeNav}
+          selectedPlaylistId={selectedPlaylistId}
+          playlists={playlists}
+          pinnedIds={pinnedIds}
+          coverMap={coverMap}
+          searchQuery={searchQuery}
+          connection={connection}
+          onSearchChange={handleSearchChange}
+          onSelectNav={(nav) => {
+            setActiveNav(nav);
+            if (nav !== "artists") setSelectedArtist(null);
+            if (nav !== "search") setSearchQuery("");
+          }}
+          onSelectPlaylist={handleSelectPlaylist}
+          onOpenLogin={() => handleOpenSettings("server")}
+        />
+
+        {/* Right Main Workspace (Content + Floating Player centered inside main area) */}
+        <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
+          {/* Scrollable Content Viewport */}
+          <main className="relative flex-1 overflow-y-auto px-7 pt-6 pb-28">
+          {audioError && (
+            <div className="mb-4 flex items-center justify-between rounded-xl border border-rose-400/30 bg-rose-500/15 px-4 py-2.5 text-xs text-rose-100 backdrop-blur-md">
+              <span>{audioError}</span>
+              <button
+                onClick={() => setAudioError(null)}
+                className="ml-3 rounded-md bg-white/10 px-2 py-0.5 text-[11px] hover:bg-white/20"
+              >
+                Kapat
+              </button>
+            </div>
+          )}
+
+          {(activeNav === "playlist" || activeNav === "album") && (
+            <div>
+              <PlaylistHero
+                collection={activeCollection}
+                resolvedCover={resolveCover(activeCollection.coverArt)}
+                isPinned={pinnedIds.includes(activeCollection.id)}
+                justAddedToQueue={justAddedToQueue}
+                onPlayAll={() => startTrackAtIndex(activeCollection.tracks, 0)}
+                onShufflePlay={handleShufflePlayCollection}
+                onAddAllToQueue={handleAddCollectionToQueue}
+                onTogglePin={
+                  activeCollection.kind === "playlist"
+                    ? () => handleTogglePin(activeCollection.id)
+                    : undefined
+                }
+              />
+              <TrackTable
+                tracks={activeCollection.tracks}
+                currentTrackId={currentTrack?.id}
+                isPlaying={isPlaying}
+                coverMap={coverMap}
+                onPlayTrack={(_track, idx) => startTrackAtIndex(activeCollection.tracks, idx)}
+                onAddToQueue={handleAddToQueue}
+              />
+            </div>
+          )}
+
+          {activeNav === "home" && (
+            <div className="flex flex-col gap-8">
+              <div className="glass-card relative overflow-hidden rounded-3xl p-6">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <div className="mb-1 inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-medium text-violet-200">
+                      <Sparkles className="h-3 w-3" />
+                      <span>Kayıpsız Akış Hazır</span>
+                    </div>
+                    <h2 className="text-2xl font-bold tracking-tight">Hoş geldin, {connection.username}</h2>
+                    <p className="mt-1 text-xs text-white/65">
+                      Kapak rengine duyarlı Liquid Glass arayüzü ve Rust FLAC/ALAC ses motoruyla dinlemeye başla.
+                    </p>
+                  </div>
+                  <button
+                    onClick={handleStartRadio}
+                    className="flex shrink-0 items-center gap-2 rounded-full bg-white px-5 py-2.5 text-xs font-bold text-[#0c0a18] shadow-lg hover:bg-white/90 transition"
+                  >
+                    <Radio className="h-3.5 w-3.5" />
+                    <span>Hızlı Karışık Başlat</span>
+                  </button>
+                </div>
+              </div>
+
+              {renderAlbumGrid("Son Eklenen Albümler", sortedAlbums.slice(0, 10))}
+              {recentPlayedAlbums.length > 0 &&
+                renderAlbumGrid("Son Dinlenen Albümler", recentPlayedAlbums.slice(0, 10))}
+            </div>
+          )}
+
+          {activeNav === "explore" && (
+            <div className="flex flex-col gap-8">
+              <div>
+                <h2 className="mb-4 text-2xl font-bold tracking-tight">Keşfet</h2>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  {playlists.map((pl) => {
+                    const cover = resolveCover(pl.coverArt);
+                    return (
+                      <button
+                        key={pl.id}
+                        onClick={() => handleSelectPlaylist(pl.id)}
+                        className="glass-card group flex flex-col gap-3 rounded-2xl p-3.5 text-left hover:bg-white/12 transition"
+                      >
+                        <div className="aspect-square w-full overflow-hidden rounded-xl border border-white/15 bg-white/10">
+                          {cover ? (
+                            <img
+                              src={cover}
+                              alt={pl.name}
+                              className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                            />
+                          ) : (
+                            <div className="flex h-full w-full items-center justify-center">
+                              <Music2 className="h-10 w-10 text-white/40" />
+                            </div>
+                          )}
+                        </div>
+                        <div>
+                          <div className="truncate text-sm font-semibold text-white">{pl.name}</div>
+                          <div className="line-clamp-2 mt-0.5 text-[11.5px] text-white/55">
+                            {pl.comment ?? `${pl.songCount} şarkı`}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              {renderAlbumGrid("Öne Çıkan Albümler", sortedAlbums.slice(0, 20))}
+            </div>
+          )}
+
+          {activeNav === "radio" && (
+            <div className="flex flex-col gap-6">
+              <div className="glass-card flex flex-col items-start gap-4 rounded-3xl p-8">
+                <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-violet-400 to-fuchsia-600 shadow-lg">
+                  <Radio className="h-7 w-7 text-white" />
+                </div>
+                <div>
+                  <h2 className="text-2xl font-bold">LiquidSonic Kişisel Radyo</h2>
+                  <p className="mt-1 max-w-xl text-xs leading-relaxed text-white/65">
+                    Kütüphanendeki tüm kayıpsız parçalardan anında kesintisiz bir radyo akışı oluştur.
+                  </p>
+                </div>
+                <button
+                  onClick={handleStartRadio}
+                  className="flex items-center gap-2 rounded-full bg-white px-6 py-2.5 text-xs font-bold text-[#0c0a18] hover:bg-white/90 transition"
+                >
+                  <Play className="h-3.5 w-3.5 fill-current" />
+                  <span>Radyo İstasyonunu Başlat</span>
+                </button>
+              </div>
+              <TrackTable
+                tracks={sortedSongs.slice(0, 80)}
+                currentTrackId={currentTrack?.id}
+                isPlaying={isPlaying}
+                coverMap={coverMap}
+                onPlayTrack={(_track, idx) => startTrackAtIndex(sortedSongs, idx)}
+                onAddToQueue={handleAddToQueue}
+              />
+            </div>
+          )}
+
+          {(activeNav === "recent" || activeNav === "albums") && (
+            <div className="flex flex-col gap-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-2xl font-bold tracking-tight">
+                    {activeNav === "recent" ? "Son Eklenenler" : "Albümler"}
+                  </h2>
+                  <p className="text-xs text-white/50">
+                    Toplam {albums.length} albüm
+                  </p>
+                </div>
+
+                {activeNav === "albums" && (
+                  <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-white/12 bg-white/[0.06] p-1">
+                    <ArrowUpDown className="ml-2 mr-1 h-3.5 w-3.5 text-white/45" />
+                    {(
+                      [
+                        { key: "newest", label: "Son Eklenenler" },
+                        { key: "name", label: "A-Z" },
+                        { key: "artist", label: "Sanatçı" },
+                        { key: "year", label: "Yıl" },
+                      ] as { key: AlbumSortKey; label: string }[]
+                    ).map((opt) => (
+                      <button
+                        key={opt.key}
+                        onClick={() => setAlbumSort(opt.key)}
+                        className={`rounded-xl px-3 py-1.5 text-xs font-medium transition ${
+                          albumSort === opt.key
+                            ? "bg-white/18 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.22)]"
+                            : "text-white/60 hover:text-white"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {(() => {
+                const list =
+                  activeNav === "recent"
+                    ? [...albums].sort((a, b) => (b.created ?? "").localeCompare(a.created ?? ""))
+                    : sortedAlbums;
+                const sliced = list.slice(0, visibleAlbumsCount);
+                return (
+                  <>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
+                      {sliced.map((album) => {
+                        const cover = resolveCover(album.coverArt);
+                        return (
+                          <button
+                            key={album.id}
+                            onClick={() => handleSelectAlbum(album)}
+                            className="glass-card group flex flex-col gap-2.5 rounded-2xl p-3 text-left hover:bg-white/12 transition"
+                          >
+                            <div className="relative aspect-square w-full overflow-hidden rounded-xl border border-white/15 bg-white/10">
+                              {cover ? (
+                                <img
+                                  src={cover}
+                                  alt={album.name}
+                                  className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                                />
+                              ) : (
+                                <div className="flex h-full w-full items-center justify-center">
+                                  <Disc3 className="h-10 w-10 text-white/40" />
+                                </div>
+                              )}
+                              <div className="absolute bottom-2 right-2 flex h-9 w-9 translate-y-1 items-center justify-center rounded-full bg-white text-[#0b0916] opacity-0 shadow-lg transition group-hover:translate-y-0 group-hover:opacity-100">
+                                <Play className="h-4 w-4 fill-current translate-x-[1px]" />
+                              </div>
+                            </div>
+                            <div className="min-w-0">
+                              <div className="truncate text-[13px] font-semibold text-white">
+                                {album.name}
+                              </div>
+                              <div className="truncate text-[11.5px] text-white/55">
+                                {album.artist}
+                                {album.year ? ` • ${album.year}` : ""}
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {list.length > visibleAlbumsCount && (
+                      <div className="flex items-center justify-center gap-3 pt-2">
+                        <button
+                          onClick={() => setVisibleAlbumsCount((c) => c + 50)}
+                          className="glass-pill rounded-full px-5 py-2 text-xs font-semibold text-white"
+                        >
+                          Daha Fazla Göster ({list.length - visibleAlbumsCount} albüm kaldı)
+                        </button>
+                        <button
+                          onClick={() => setVisibleAlbumsCount(list.length)}
+                          className="rounded-full border border-white/12 px-4 py-2 text-xs font-medium text-white/70 hover:bg-white/10 hover:text-white transition"
+                        >
+                          Tümünü Göster
+                        </button>
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
+            </div>
+          )}
+
+          {activeNav === "artists" && (
+            <div className="flex flex-col gap-5">
+              {selectedArtist ? (
+                <>
+                  <div className="flex items-center gap-3">
+                    <button
+                      onClick={() => setSelectedArtist(null)}
+                      className="glass-pill flex h-9 w-9 items-center justify-center rounded-full text-white"
+                      title="Sanatçılara dön"
+                    >
+                      <ArrowLeft className="h-4 w-4" />
+                    </button>
+                    <div>
+                      <h2 className="text-2xl font-bold tracking-tight">
+                        {selectedArtist.artist.name}
+                      </h2>
+                      <p className="text-xs text-white/55">
+                        {selectedArtist.albums.length} albüm
+                      </p>
+                    </div>
+                  </div>
+                  {renderAlbumGrid("Albümler", selectedArtist.albums)}
+                </>
+              ) : (
+                <>
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-2xl font-bold tracking-tight">Sanatçılar</h2>
+                    <span className="text-xs text-white/50">{artists.length} sanatçı</span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+                    {artists.map((artist) => {
+                      const cover = resolveCover(artist.coverArt);
+                      return (
+                        <button
+                          key={artist.id}
+                          onClick={() => handleSelectArtist(artist)}
+                          className="glass-card flex flex-col items-center gap-3 rounded-2xl p-4 text-center hover:bg-white/12 transition"
+                        >
+                          <div className="h-24 w-24 overflow-hidden rounded-full border border-white/20 bg-white/10 shadow-lg">
+                            {cover ? (
+                              <img
+                                src={cover}
+                                alt={artist.name}
+                                className="h-full w-full object-cover"
+                              />
+                            ) : (
+                              <div className="flex h-full w-full items-center justify-center">
+                                <Mic2 className="h-8 w-8 text-white/45" />
+                              </div>
+                            )}
+                          </div>
+                          <div className="min-w-0 w-full">
+                            <div className="truncate text-sm font-semibold text-white">
+                              {artist.name}
+                            </div>
+                            <div className="text-[11px] text-white/50">
+                              {artist.albumCount} albüm
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
+          {activeNav === "songs" && (
+            <div className="flex flex-col gap-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-2xl font-bold tracking-tight">Şarkılar</h2>
+                  <p className="text-xs text-white/50">
+                    Toplam {sortedSongs.length} şarkı
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <div className="flex flex-wrap items-center gap-1 rounded-2xl border border-white/12 bg-white/[0.06] p-1">
+                    <ArrowUpDown className="ml-2 mr-1 h-3.5 w-3.5 text-white/45" />
+                    {(
+                      [
+                        { key: "newest", label: "Son Eklenenler" },
+                        { key: "title", label: "Şarkı (A-Z)" },
+                        { key: "artist", label: "Sanatçı" },
+                        { key: "album", label: "Albüm" },
+                        { key: "duration", label: "Süre" },
+                      ] as { key: SongSortKey; label: string }[]
+                    ).map((opt) => (
+                      <button
+                        key={opt.key}
+                        onClick={() => setSongSort(opt.key)}
+                        className={`rounded-xl px-3 py-1.5 text-xs font-medium transition ${
+                          songSort === opt.key
+                            ? "bg-white/18 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.22)]"
+                            : "text-white/60 hover:text-white"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <button
+                    onClick={() => startTrackAtIndex(sortedSongs, 0)}
+                    className="glass-pill flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold text-white"
+                  >
+                    <Play className="h-3.5 w-3.5 fill-current" />
+                    <span>Tümünü Oynat</span>
+                  </button>
+                </div>
+              </div>
+
+              <TrackTable
+                tracks={sortedSongs.slice(0, visibleSongsCount)}
+                currentTrackId={currentTrack?.id}
+                isPlaying={isPlaying}
+                coverMap={coverMap}
+                showAddedDate={songSort === "newest"}
+                onPlayTrack={(_track, idx) => startTrackAtIndex(sortedSongs, idx)}
+                onAddToQueue={handleAddToQueue}
+              />
+
+              {sortedSongs.length > visibleSongsCount && (
+                <div className="flex items-center justify-center gap-3 pt-2">
+                  <button
+                    onClick={() => setVisibleSongsCount((c) => c + 120)}
+                    className="glass-pill rounded-full px-5 py-2 text-xs font-semibold text-white"
+                  >
+                    Daha Fazla Şarkı Göster ({sortedSongs.length - visibleSongsCount} kaldı)
+                  </button>
+                  <button
+                    onClick={() => setVisibleSongsCount(sortedSongs.length)}
+                    className="rounded-full border border-white/12 px-4 py-2 text-xs font-medium text-white/70 hover:bg-white/10 hover:text-white transition"
+                  >
+                    Tümünü Göster
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {activeNav === "search" && (
+            <div className="flex flex-col gap-7">
+              <div className="flex items-center gap-2.5">
+                <Search className="h-5 w-5 text-white/60" />
+                <h2 className="text-2xl font-bold tracking-tight">
+                  “{searchQuery}” için sonuçlar
+                </h2>
+              </div>
+
+              {searchResults && searchResults.albums.length > 0 && (
+                renderAlbumGrid("Albümler", searchResults.albums)
+              )}
+
+              <div>
+                <h3 className="mb-3 text-sm font-semibold uppercase tracking-wider text-white/55">
+                  Şarkılar
+                </h3>
+                <TrackTable
+                  tracks={searchResults?.songs ?? []}
+                  currentTrackId={currentTrack?.id}
+                  isPlaying={isPlaying}
+                  coverMap={coverMap}
+                  onPlayTrack={(_track, idx) =>
+                    startTrackAtIndex(searchResults?.songs ?? [], idx)
+                  }
+                  onAddToQueue={handleAddToQueue}
+                />
+              </div>
+            </div>
+          )}
+          </main>
+
+          {/* Subtle bottom ambient tint so album covers still refract vibrantly through the Liquid Glass pill */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-16 bg-gradient-to-t from-[#080612]/35 to-transparent"
+          />
+
+          {/* Floating Liquid Glass Bottom Player Capsule (centered in main pane, never overlaps Sidebar) */}
+          <FloatingPlayer
+            currentTrack={currentTrack}
+            resolvedCover={resolveCover(currentTrack?.coverArt)}
+            isPlaying={isPlaying}
+            isLoading={isLoadingAudio}
+            positionSecs={positionSecs}
+            durationSecs={durationSecs}
+            volume={volume}
+            isShuffled={isShuffled}
+            repeatMode={repeatMode}
+            activeDrawer={activeDrawer}
+            onTogglePlay={handleTogglePlay}
+            onNext={handleNext}
+            onPrevious={handlePrevious}
+            onSeek={handleSeek}
+            onVolumeChange={handleVolumeChange}
+            onToggleShuffle={() => setIsShuffled((s) => !s)}
+            onCycleRepeat={cycleRepeat}
+            onToggleDrawer={toggleDrawer}
+            onOpenFullscreen={() => {
+              setActiveDrawer(null);
+              setIsFullscreenPlayer(true);
+            }}
+          />
+        </div>
+      </div>
+
+      {/* Apple Music-Style Fullscreen Now Playing + Synced Lyrics */}
+      <FullscreenPlayer
+        isOpen={isFullscreenPlayer}
+        currentTrack={currentTrack}
+        resolvedCover={resolveCover(currentTrack?.coverArt)}
+        isPlaying={isPlaying}
+        isLoading={isLoadingAudio}
+        positionSecs={positionSecs}
+        durationSecs={durationSecs}
+        volume={volume}
+        isShuffled={isShuffled}
+        repeatMode={repeatMode}
+        structuredLyrics={structuredLyrics}
+        loadingLyrics={loadingLyrics}
+        onClose={() => setIsFullscreenPlayer(false)}
+        onTogglePlay={handleTogglePlay}
+        onNext={handleNext}
+        onPrevious={handlePrevious}
+        onSeek={handleSeek}
+        onVolumeChange={handleVolumeChange}
+        onToggleShuffle={() => setIsShuffled((s) => !s)}
+        onCycleRepeat={cycleRepeat}
+      />
+
+      {/* Queue / Lyrics Side Drawer */}
+      <QueueLyricsDrawer
+        mode={activeDrawer}
+        currentTrack={currentTrack}
+        queue={queue}
+        queueIndex={queueIndex}
+        lyrics={lyrics}
+        loadingLyrics={loadingLyrics}
+        coverMap={coverMap}
+        onClose={() => setActiveDrawer(null)}
+        onPlayFromQueue={(idx) => startTrackAtIndex(queue, idx)}
+        onRemoveFromQueue={(idx) => {
+          setQueue((prev) => prev.filter((_, i) => i !== idx));
+          if (idx < queueIndex) {
+            setQueueIndex((i) => Math.max(0, i - 1));
+          }
+        }}
+      />
+
+      {/* First-Launch / Server Switch & Discord RPC Liquid Glass Modal */}
+      <LoginModal
+        isOpen={showLoginModal}
+        initialTab={loginModalTab}
+        connection={connection}
+        discordSettings={discordSettings}
+        discordStatus={discordStatus}
+        canClose={true}
+        onClose={() => setShowLoginModal(false)}
+        onConnect={handleConnectServer}
+        onUseDemo={handleUseDemo}
+        onDisconnect={handleDisconnect}
+        onSaveDiscord={handleSaveDiscordSettings}
+      />
+    </div>
+  );
+}

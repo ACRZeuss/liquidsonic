@@ -1,0 +1,174 @@
+import { invoke } from "@tauri-apps/api/core";
+import type {
+  AlbumDetail,
+  AlbumSummary,
+  ArtistSummary,
+  DiscordPresencePayload,
+  DiscordRpcStatus,
+  PingResult,
+  PlaybackStatus,
+  PlaylistDetail,
+  PlaylistSummary,
+  SavedServerInfo,
+  SearchResults,
+  StructuredLyrics,
+  Track,
+} from "../types/music";
+
+export function isTauriRuntime(): boolean {
+  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
+
+export const api = {
+  connectServer(
+    serverUrl: string,
+    username: string,
+    password: string,
+    remember = true
+  ): Promise<PingResult> {
+    return invoke<PingResult>("connect_server", {
+      serverUrl,
+      username,
+      password,
+      remember,
+    });
+  },
+
+  restoreSession(): Promise<[SavedServerInfo, PingResult] | null> {
+    return invoke<[SavedServerInfo, PingResult] | null>("restore_session");
+  },
+
+  disconnectServer(): Promise<void> {
+    return invoke("disconnect_server");
+  },
+
+  ping(): Promise<PingResult> {
+    return invoke<PingResult>("subsonic_ping");
+  },
+
+  getPlaylists(): Promise<PlaylistSummary[]> {
+    return invoke<PlaylistSummary[]>("subsonic_get_playlists");
+  },
+
+  getPlaylist(id: string): Promise<PlaylistDetail> {
+    return invoke<PlaylistDetail>("subsonic_get_playlist", { id });
+  },
+
+  getAlbumList2(
+    listType: "recent" | "newest" | "frequent" | "random" | "alphabeticalByName",
+    size = 24,
+    offset = 0
+  ): Promise<AlbumSummary[]> {
+    return invoke<AlbumSummary[]>("subsonic_get_album_list2", {
+      listType,
+      size,
+      offset,
+    });
+  },
+
+  getAllAlbums(
+    listType: "newest" | "recent" | "alphabeticalByName" = "newest",
+    maxCount = 1500
+  ): Promise<AlbumSummary[]> {
+    return invoke<AlbumSummary[]>("subsonic_get_all_albums", {
+      listType,
+      maxCount,
+    });
+  },
+
+  getArtists(): Promise<ArtistSummary[]> {
+    return invoke<ArtistSummary[]>("subsonic_get_artists");
+  },
+
+  getArtistAlbums(artistId: string): Promise<AlbumSummary[]> {
+    return invoke<AlbumSummary[]>("subsonic_get_artist_albums", { artistId });
+  },
+
+  getAllSongs(maxCount = 3000): Promise<Track[]> {
+    return invoke<Track[]>("subsonic_get_all_songs", { maxCount });
+  },
+
+  getAlbum(id: string): Promise<AlbumDetail> {
+    return invoke<AlbumDetail>("subsonic_get_album", { id });
+  },
+
+  getCoverArt(coverId: string, size = 512): Promise<string> {
+    return invoke<string>("subsonic_get_cover_art", { coverId, size });
+  },
+
+  search3(query: string): Promise<SearchResults> {
+    return invoke<SearchResults>("subsonic_search3", { query });
+  },
+
+  getLyrics(artist: string, title: string): Promise<string | null> {
+    return invoke<string | null>("subsonic_get_lyrics", { artist, title });
+  },
+
+  getStructuredLyrics(
+    songId: string,
+    artist: string,
+    title: string,
+    album: string,
+    duration?: number
+  ): Promise<StructuredLyrics | null> {
+    return invoke<StructuredLyrics | null>("subsonic_get_structured_lyrics", {
+      songId,
+      artist,
+      title,
+      album,
+      duration,
+    });
+  },
+
+  clearCoverCache(): Promise<void> {
+    return invoke("subsonic_clear_cache");
+  },
+
+  audioPlayTrack(trackId: string, durationHint?: number): Promise<void> {
+    return invoke("audio_play_track", { trackId, durationHint });
+  },
+
+  audioPreloadTrack(trackId: string): Promise<void> {
+    return invoke("audio_preload_track", { trackId });
+  },
+
+  audioPause(): Promise<void> {
+    return invoke("audio_pause");
+  },
+
+  audioResume(): Promise<void> {
+    return invoke("audio_resume");
+  },
+
+  audioStop(): Promise<void> {
+    return invoke("audio_stop");
+  },
+
+  audioSeek(positionSecs: number): Promise<void> {
+    return invoke("audio_seek", { positionSecs });
+  },
+
+  audioSetVolume(volume: number): Promise<void> {
+    return invoke("audio_set_volume", { volume });
+  },
+
+  audioStatus(): Promise<PlaybackStatus> {
+    return invoke<PlaybackStatus>("audio_status");
+  },
+
+  discordConfigure(enabled: boolean, clientId: string): Promise<DiscordRpcStatus> {
+    return invoke<DiscordRpcStatus>("discord_configure", { enabled, clientId });
+  },
+
+  discordUpdatePresence(payload: DiscordPresencePayload): Promise<void> {
+    return invoke("discord_update_presence", { payload });
+  },
+
+  discordClearPresence(): Promise<void> {
+    return invoke("discord_clear_presence");
+  },
+
+  discordStatus(): Promise<DiscordRpcStatus> {
+    return invoke<DiscordRpcStatus>("discord_status");
+  },
+};
