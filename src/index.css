@@ -87,22 +87,37 @@ body,
       0 4px 18px rgba(0, 0, 0, 0.35);
   }
 
-  /* Full stadium pill Liquid Glass player bar with vivid background refraction */
+  /* Full stadium pill Liquid Glass player bar with deep frosted blur */
   .glass-liquid-pill {
     background: linear-gradient(
       180deg,
-      rgba(255, 255, 255, 0.15) 0%,
-      rgba(24, 20, 34, 0.36) 48%,
-      rgba(16, 14, 24, 0.46) 100%
+      rgba(255, 255, 255, 0.14) 0%,
+      rgba(18, 16, 28, 0.54) 48%,
+      rgba(12, 10, 20, 0.66) 100%
     );
-    backdrop-filter: blur(28px) saturate(195%) brightness(1.05);
-    -webkit-backdrop-filter: blur(28px) saturate(195%) brightness(1.05);
+    backdrop-filter: blur(44px) saturate(190%) brightness(1.02);
+    -webkit-backdrop-filter: blur(44px) saturate(190%) brightness(1.02);
     border: 1px solid rgba(255, 255, 255, 0.24);
     box-shadow:
-      inset 0 1px 0 0 rgba(255, 255, 255, 0.38),
-      inset 0 -1px 0 0 rgba(255, 255, 255, 0.14),
-      0 20px 50px -10px rgba(0, 0, 0, 0.65),
-      0 4px 16px rgba(0, 0, 0, 0.32);
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.36),
+      inset 0 -1px 0 0 rgba(255, 255, 255, 0.12),
+      0 20px 50px -10px rgba(0, 0, 0, 0.72),
+      0 4px 16px rgba(0, 0, 0, 0.38);
+  }
+
+  /* Deep frosted glass popover for vertical volume & floating menus */
+  .glass-popover {
+    background: linear-gradient(
+      180deg,
+      rgba(24, 20, 38, 0.78) 0%,
+      rgba(14, 12, 24, 0.86) 100%
+    );
+    backdrop-filter: blur(48px) saturate(185%);
+    -webkit-backdrop-filter: blur(48px) saturate(185%);
+    border: 1px solid rgba(255, 255, 255, 0.26);
+    box-shadow:
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.35),
+      0 18px 44px -8px rgba(0, 0, 0, 0.75);
   }
 
   /* Lightweight translucent cards (avoids 25+ redundant GPU backdrop-blur passes per frame) */

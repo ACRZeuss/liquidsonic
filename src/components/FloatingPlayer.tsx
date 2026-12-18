@@ -93,9 +93,9 @@ export function FloatingPlayer({
 
   return (
     <div className="pointer-events-none absolute inset-x-0 bottom-4 z-30 flex justify-center px-6">
-      <div className="glass-liquid-pill pointer-events-auto relative grid w-full max-w-[880px] grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-5 rounded-full px-5 py-2.5">
+      <div className="glass-liquid-pill pointer-events-auto relative grid w-full max-w-[860px] grid-cols-[1fr_minmax(320px,1.7fr)_1fr] items-center gap-4 rounded-full px-5 py-2.5">
         {/* Left: Playback Controls */}
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex shrink-0 items-center justify-start gap-1">
           <button
             onClick={onToggleShuffle}
             title={t("player.shuffle")}
@@ -180,20 +180,19 @@ export function FloatingPlayer({
           </button>
 
           <div className="flex min-w-0 flex-1 flex-col justify-center gap-1">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-1.5">
-                <span className="truncate text-[13px] font-semibold tracking-tight text-white drop-shadow-[0_1px_6px_rgba(0,0,0,0.35)]">
-                  {currentTrack ? currentTrack.title : t("player.selectTrack")}
+            <div className="flex min-w-0 items-center gap-1.5">
+              <span className="truncate text-[13px] font-semibold tracking-tight text-white drop-shadow-[0_1px_6px_rgba(0,0,0,0.45)]">
+                {currentTrack ? currentTrack.title : t("player.selectTrack")}
+              </span>
+              {badge && (
+                <span className="shrink-0 rounded-full border border-white/25 bg-white/15 px-1.5 py-[1px] text-[9px] font-bold tracking-wider text-white/95">
+                  {badge}
                 </span>
-                {badge && (
-                  <span className="shrink-0 rounded-full border border-white/25 bg-white/14 px-2 py-[1px] text-[9px] font-bold tracking-wider text-white/95">
-                    {badge}
-                  </span>
-                )}
-              </div>
+              )}
               {currentTrack && (
-                <span className="hidden lg:inline max-w-[42%] truncate text-[11px] font-medium text-white/65">
-                  {currentTrack.artist} · {currentTrack.album}
+                <span className="hidden sm:inline min-w-0 truncate text-[11.5px] font-medium text-white/65">
+                  · {currentTrack.artist}
+                  {currentTrack.album ? ` — ${currentTrack.album}` : ""}
                 </span>
               )}
             </div>
@@ -209,13 +208,13 @@ export function FloatingPlayer({
               }}
               className="group/prog flex items-center gap-2"
             >
-              <span className="w-7 text-[10px] font-medium tabular-nums text-white/60">
+              <span className="w-7 text-[10px] font-medium tabular-nums text-white/75">
                 {formatTime(positionSecs)}
               </span>
               <div className="relative flex h-3 flex-1 items-center">
-                <div className="pointer-events-none absolute left-0 top-1/2 h-[3.5px] w-full -translate-y-1/2 overflow-hidden rounded-full bg-white/22 transition-all group-hover/prog:h-[5px]">
+                <div className="pointer-events-none absolute left-0 top-1/2 h-[4px] w-full -translate-y-1/2 overflow-hidden rounded-full bg-white/30 ring-1 ring-black/20 transition-all group-hover/prog:h-[5.5px]">
                   <div
-                    className="h-full rounded-full bg-white shadow-[0_0_10px_rgba(255,255,255,0.75)] transition-[width] duration-150"
+                    className="h-full rounded-full bg-white shadow-[0_0_10px_rgba(255,255,255,0.85)] transition-[width] duration-150"
                     style={{ width: `${progressPercent}%` }}
                   />
                 </div>
@@ -231,7 +230,7 @@ export function FloatingPlayer({
                   aria-label={t("player.progressLabel")}
                 />
               </div>
-              <span className="w-7 text-right text-[10px] font-medium tabular-nums text-white/60">
+              <span className="w-7 text-right text-[10px] font-medium tabular-nums text-white/75">
                 {formatTime(safeDuration)}
               </span>
             </div>
@@ -239,7 +238,7 @@ export function FloatingPlayer({
         </div>
 
         {/* Right: More, Lyrics, Queue, Volume, Fullscreen */}
-        <div className="relative flex shrink-0 items-center gap-1">
+        <div className="relative flex shrink-0 items-center justify-end gap-1">
           <div className="relative">
             <button
               onClick={() => setShowMoreMenu((prev) => !prev)}
@@ -313,8 +312,8 @@ export function FloatingPlayer({
           >
             {showVolumePopover && (
               <div className="absolute bottom-full left-1/2 -translate-x-1/2 pb-2.5 z-40">
-                <div className="glass-floating flex flex-col items-center gap-2.5 rounded-full px-2.5 py-3 shadow-2xl">
-                  <span className="text-[10px] font-semibold tabular-nums text-white/80">
+                <div className="glass-popover flex flex-col items-center gap-2.5 rounded-full px-3 py-3.5">
+                  <span className="text-[10.5px] font-bold tabular-nums text-white">
                     {Math.round(volume * 100)}%
                   </span>
                   <div
@@ -335,14 +334,14 @@ export function FloatingPlayer({
                     }}
                     className="relative flex h-28 w-5 cursor-pointer items-center justify-center touch-none"
                   >
-                    <div className="relative h-full w-1.5 overflow-hidden rounded-full bg-white/20">
+                    <div className="relative h-full w-2 overflow-hidden rounded-full bg-white/30 ring-1 ring-black/25">
                       <div
-                        className="absolute inset-x-0 bottom-0 rounded-full bg-white shadow-[0_0_10px_rgba(255,255,255,0.75)]"
+                        className="absolute inset-x-0 bottom-0 rounded-full bg-white shadow-[0_0_12px_rgba(255,255,255,0.85)]"
                         style={{ height: `${Math.round(volume * 100)}%` }}
                       />
                     </div>
                     <div
-                      className="pointer-events-none absolute left-1/2 h-3 w-3 -translate-x-1/2 translate-y-1/2 rounded-full bg-white shadow-[0_0_8px_rgba(255,255,255,0.8)]"
+                      className="pointer-events-none absolute left-1/2 h-3.5 w-3.5 -translate-x-1/2 translate-y-1/2 rounded-full bg-white shadow-[0_0_10px_rgba(255,255,255,0.9)] ring-1 ring-black/20"
                       style={{ bottom: `${Math.round(volume * 100)}%` }}
                     />
                   </div>
