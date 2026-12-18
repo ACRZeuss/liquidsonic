@@ -4,6 +4,7 @@ import { ArrowLeft, ArrowUpDown, Disc3, Mic2, Music2, Play, Radio, Search, Spark
 
 import { FloatingPlayer } from "./components/FloatingPlayer";
 import { FullscreenPlayer } from "./components/FullscreenPlayer";
+import { JamDrawer } from "./components/JamDrawer";
 import { LoginModal } from "./components/LoginModal";
 import { PlaylistHero } from "./components/PlaylistHero";
 import { QueueLyricsDrawer } from "./components/QueueLyricsDrawer";
@@ -20,6 +21,19 @@ import {
 } from "./data/mockData";
 import { useI18n } from "./i18n/I18nContext";
 import { api, isTauriRuntime } from "./services/api";
+import {
+  compactJamQueue,
+  createClientId,
+  generateRoomCode,
+  JamClient,
+  normalizeRoomCode,
+} from "./services/jamService";
+import type {
+  JamMember,
+  JamMessage,
+  JamRole,
+  JamSyncPayload,
+} from "./services/jamService";
 import type {
   AlbumDetail,
   AlbumSortKey,
@@ -46,6 +60,7 @@ import { formatAudioBadge, formatTotalDuration } from "./utils/format";
 
 const DISCORD_STORAGE_KEY = "liquidsonic.discord.settings";
 const LAST_PLAYBACK_STORAGE_KEY = "liquidsonic.lastPlayback.v1";
+const JAM_RELAY_STORAGE_KEY = "liquidsonic.jam.relayUrl";
 
 interface SavedPlaybackState {
   queue: Track[];
@@ -208,6 +223,7 @@ export default function App() {
 
   // Overlays & toast feedback
   const [activeDrawer, setActiveDrawer] = useState<"queue" | "lyrics" | null>(null);
+  const [showJamDrawer, setShowJamDrawer] = useState(false);
   const [isFullscreenPlayer, setIsFullscreenPlayer] = useState(false);
   const [showShortcutsModal, setShowShortcutsModal] = useState(false);
   const [structuredLyrics, setStructuredLyrics] = useState<StructuredLyrics | null>(null);
@@ -218,6 +234,27 @@ export default function App() {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const lastNonZeroVolumeRef = useRef<number>(0.85);
+
+  // Jam (Listen Together) state
+  const selfClientIdRef = useRef<string>(createClientId());
+  const jamClientRef = useRef<JamClient | null>(null);
+  const jamSeqRef = useRef<number>(0);
+  const pendingRemoteSeekRef = useRef<number | null>(null);
+  const [jamRole, setJamRole] = useState<JamRole | null>(null);
+  const [jamRoomCode, setJamRoomCode] = useState<string>("");
+  const [jamStatus, setJamStatus] = useState<
+    "idle" | "connecting" | "connected" | "reconnecting" | "error"
+  >("idle");
+  const [jamStatusError, setJamStatusError] = useState<string | null>(null);
+  const [jamMembers, setJamMembers] = useState<JamMember[]>([]);
+  const [jamAllowGuestControl, setJamAllowGuestControl] = useState<boolean>(true);
+  const [jamRelayUrl, setJamRelayUrl] = useState<string>(() => {
+    try {
+      return localStorage.getItem(JAM_RELAY_STORAGE_KEY) ?? "";
+    } catch {
+      return "";
+    }
+  });
 
   // Navigation history for Mouse 4/5, Alt+Left/Right, and Titlebar Back/Forward buttons
   type NavHistoryEntry =
@@ -700,6 +737,21 @@ export default function App() {
   );
 
   const handleTogglePlay = useCallback(async () => {
+    if (jamRole === "guest") {
+      if (!jamAllowGuestControl) {
+        showToast(t("jam.toastHostOnly"));
+        return;
+      }
+      jamClientRef.current?.send({
+        type: "guest_action",
+        senderId: selfClientIdRef.current,
+        username: connection.mode === "demo" ? t("common.demoListener") : connection.username,
+        payload: { action: "toggle_play" },
+        sentAtMs: Date.now(),
+      });
+      return;
+    }
+
     if (!currentTrack) {
       if (activeCollection.tracks.length > 0) {
         await startTrackAtIndex(activeCollection.tracks, 0);
@@ -727,9 +779,37 @@ export default function App() {
     } else {
       setIsPlaying((prev) => !prev);
     }
-  }, [currentTrack, activeCollection.tracks, connection.mode, isPlaying, queue, queueIndex, startTrackAtIndex]);
+  }, [
+    jamRole,
+    jamAllowGuestControl,
+    showToast,
+    t,
+    connection.mode,
+    connection.username,
+    currentTrack,
+    activeCollection.tracks,
+    isPlaying,
+    queue,
+    queueIndex,
+    startTrackAtIndex,
+  ]);
 
   const handleNext = useCallback(async () => {
+    if (jamRole === "guest") {
+      if (!jamAllowGuestControl) {
+        showToast(t("jam.toastHostOnly"));
+        return;
+      }
+      jamClientRef.current?.send({
+        type: "guest_action",
+        senderId: selfClientIdRef.current,
+        username: connection.mode === "demo" ? t("common.demoListener") : connection.username,
+        payload: { action: "next" },
+        sentAtMs: Date.now(),
+      });
+      return;
+    }
+
     if (queue.length === 0) return;
     if (repeatMode === "one") {
       await startTrackAtIndex(queue, queueIndex, { recordHistory: false });
@@ -772,9 +852,37 @@ export default function App() {
       if (playHistoryRef.current.length > 100) playHistoryRef.current.shift();
     }
     await startTrackAtIndex(queue, nextIdx, { recordHistory: false });
-  }, [queue, queueIndex, isShuffled, repeatMode, refillShuffleBag, startTrackAtIndex]);
+  }, [
+    jamRole,
+    jamAllowGuestControl,
+    showToast,
+    t,
+    connection.mode,
+    connection.username,
+    queue,
+    queueIndex,
+    isShuffled,
+    repeatMode,
+    refillShuffleBag,
+    startTrackAtIndex,
+  ]);
 
   const handlePrevious = useCallback(async () => {
+    if (jamRole === "guest") {
+      if (!jamAllowGuestControl) {
+        showToast(t("jam.toastHostOnly"));
+        return;
+      }
+      jamClientRef.current?.send({
+        type: "guest_action",
+        senderId: selfClientIdRef.current,
+        username: connection.mode === "demo" ? t("common.demoListener") : connection.username,
+        payload: { action: "previous" },
+        sentAtMs: Date.now(),
+      });
+      return;
+    }
+
     if (queue.length === 0) return;
     if (positionSecs > 4) {
       setPositionSecs(0);
@@ -799,10 +907,36 @@ export default function App() {
 
     const fallbackIdx = queueIndex > 0 ? queueIndex - 1 : queue.length - 1;
     await startTrackAtIndex(queue, fallbackIdx, { recordHistory: false });
-  }, [queue, queueIndex, positionSecs, connection.mode, startTrackAtIndex]);
+  }, [
+    jamRole,
+    jamAllowGuestControl,
+    showToast,
+    t,
+    connection.mode,
+    connection.username,
+    queue,
+    queueIndex,
+    positionSecs,
+    startTrackAtIndex,
+  ]);
 
   const handleSeek = useCallback(
     async (secs: number) => {
+      if (jamRole === "guest") {
+        if (!jamAllowGuestControl) {
+          showToast(t("jam.toastHostOnly"));
+          return;
+        }
+        jamClientRef.current?.send({
+          type: "guest_action",
+          senderId: selfClientIdRef.current,
+          username: connection.mode === "demo" ? t("common.demoListener") : connection.username,
+          payload: { action: "seek", positionSecs: secs },
+          sentAtMs: Date.now(),
+        });
+        return;
+      }
+
       setPositionSecs(secs);
       if (connection.mode === "connected" && isTauriRuntime()) {
         await api.audioSeek(secs).catch(() => {});
@@ -810,8 +944,39 @@ export default function App() {
       if (currentTrack && isPlaying) {
         pushDiscordPresence(currentTrack, true, secs, durationSecs);
       }
+      if (jamRole === "host" && jamClientRef.current) {
+        const compacted = compactJamQueue(queue, queueIndex);
+        jamSeqRef.current += 1;
+        jamClientRef.current.send({
+          type: "sync",
+          senderId: selfClientIdRef.current,
+          hostId: selfClientIdRef.current,
+          hostName: connection.mode === "demo" ? t("common.demoListener") : connection.username,
+          allowGuestControl: jamAllowGuestControl,
+          track: currentTrack,
+          queue: compacted.queue,
+          queueIndex: compacted.queueIndex,
+          isPlaying,
+          positionSecs: secs,
+          sentAtMs: Date.now(),
+          seq: jamSeqRef.current,
+        });
+      }
     },
-    [connection.mode, currentTrack, isPlaying, durationSecs, pushDiscordPresence]
+    [
+      jamRole,
+      jamAllowGuestControl,
+      showToast,
+      t,
+      connection.mode,
+      connection.username,
+      currentTrack,
+      isPlaying,
+      durationSecs,
+      queue,
+      queueIndex,
+      pushDiscordPresence,
+    ]
   );
 
   const handleVolumeChange = useCallback(
@@ -1401,6 +1566,11 @@ export default function App() {
           setShowLoginModal(false);
           return;
         }
+        if (showJamDrawer) {
+          e.preventDefault();
+          setShowJamDrawer(false);
+          return;
+        }
         if (activeDrawer) {
           e.preventDefault();
           setActiveDrawer(null);
@@ -1581,6 +1751,7 @@ export default function App() {
     handleSeek,
     handleTogglePlay,
     handleVolumeChange,
+    showJamDrawer,
     showLoginModal,
     showShortcutsModal,
     volume,
@@ -1622,20 +1793,406 @@ export default function App() {
     }
   };
 
-  const handleAddToQueue = (track: Track) => {
-    setQueue((prev) => [...prev, track]);
-    showToast(t("toast.addedToQueue", { title: track.title }));
+  const handleAddToQueue = useCallback(
+    (track: Track) => {
+      if (jamRole === "guest" && jamClientRef.current) {
+        jamClientRef.current.send({
+          type: "guest_action",
+          senderId: selfClientIdRef.current,
+          username: connection.mode === "demo" ? t("common.demoListener") : connection.username,
+          payload: { action: "add_to_queue", track },
+          sentAtMs: Date.now(),
+        });
+        showToast(t("jam.toastSentToHost", { title: track.title }));
+        return;
+      }
+      setQueue((prev) => [...prev, track]);
+      showToast(t("toast.addedToQueue", { title: track.title }));
+    },
+    [connection.mode, connection.username, jamRole, showToast, t]
+  );
+
+  const handlePlayNext = useCallback(
+    (track: Track) => {
+      if (jamRole === "guest" && jamClientRef.current) {
+        jamClientRef.current.send({
+          type: "guest_action",
+          senderId: selfClientIdRef.current,
+          username: connection.mode === "demo" ? t("common.demoListener") : connection.username,
+          payload: { action: "play_next", track },
+          sentAtMs: Date.now(),
+        });
+        showToast(t("jam.toastSentToHost", { title: track.title }));
+        return;
+      }
+      setQueue((prev) => {
+        const insertAt = prev.length === 0 ? 0 : Math.min(queueIndex + 1, prev.length);
+        const next = [...prev];
+        next.splice(insertAt, 0, track);
+        return next;
+      });
+      showToast(t("toast.playingNext", { title: track.title }));
+    },
+    [connection.mode, connection.username, jamRole, queueIndex, showToast, t]
+  );
+
+  // ---- LiquidSonic Jam (Listen Together) Synchronization ----
+  const jamDisplayName =
+    connection.mode === "demo" ? t("common.demoListener") : connection.username;
+
+  const broadcastJamSync = useCallback(
+    (overridePosSecs?: number) => {
+      if (jamRole !== "host" || !jamClientRef.current) return;
+      const compacted = compactJamQueue(queue, queueIndex);
+      jamSeqRef.current += 1;
+      jamClientRef.current.send({
+        type: "sync",
+        senderId: selfClientIdRef.current,
+        hostId: selfClientIdRef.current,
+        hostName: jamDisplayName,
+        allowGuestControl: jamAllowGuestControl,
+        track: currentTrack,
+        queue: compacted.queue,
+        queueIndex: compacted.queueIndex,
+        isPlaying,
+        positionSecs: overridePosSecs ?? positionRef.current,
+        sentAtMs: Date.now(),
+        seq: jamSeqRef.current,
+      });
+    },
+    [
+      jamRole,
+      queue,
+      queueIndex,
+      jamDisplayName,
+      jamAllowGuestControl,
+      currentTrack,
+      isPlaying,
+    ]
+  );
+
+  const broadcastJamSyncRef = useRef(broadcastJamSync);
+  broadcastJamSyncRef.current = broadcastJamSync;
+
+  // Apply deferred seek once a newly synced track finishes loading on Guest
+  useEffect(() => {
+    if (jamRole !== "guest" || isLoadingAudio || !isPlaying) return;
+    if (pendingRemoteSeekRef.current === null) return;
+    const seekTarget = pendingRemoteSeekRef.current;
+    pendingRemoteSeekRef.current = null;
+    if (seekTarget > 1.5) {
+      setPositionSecs(seekTarget);
+      if (connection.mode === "connected" && isTauriRuntime()) {
+        api.audioSeek(seekTarget).catch(() => {});
+      }
+    }
+  }, [jamRole, isLoadingAudio, isPlaying, connection.mode]);
+
+  const applyRemoteJamSync = useCallback(
+    async (msg: JamSyncPayload) => {
+      setJamAllowGuestControl(msg.allowGuestControl);
+      const delaySecs = Math.max(0, Math.min(3.5, (Date.now() - msg.sentAtMs) / 1000));
+      const targetPos = msg.isPlaying ? msg.positionSecs + delaySecs : msg.positionSecs;
+
+      if (msg.queue.length > 0) {
+        setQueue(msg.queue);
+        setQueueIndex(msg.queueIndex);
+      }
+
+      if (!msg.track) {
+        if (isPlaying) {
+          setIsPlaying(false);
+          if (connection.mode === "connected" && isTauriRuntime()) {
+            await api.audioPause().catch(() => {});
+          }
+        }
+        return;
+      }
+
+      const isDifferentTrack = currentTrack?.id !== msg.track.id;
+      if (isDifferentTrack) {
+        setDurationSecs(msg.track.duration);
+        if (msg.isPlaying) {
+          pendingRemoteSeekRef.current = targetPos;
+          await startTrackAtIndex(
+            msg.queue.length > 0 ? msg.queue : [msg.track],
+            msg.queue.length > 0 ? msg.queueIndex : 0,
+            { recordHistory: false }
+          );
+        } else {
+          pendingRemoteSeekRef.current = null;
+          setPositionSecs(targetPos);
+          setIsPlaying(false);
+          if (connection.mode === "connected" && isTauriRuntime()) {
+            await api.audioPause().catch(() => {});
+          }
+        }
+        return;
+      }
+
+      // Same track: sync Play/Pause & correct drift > 1.8s
+      if (msg.isPlaying && !isPlaying) {
+        if (connection.mode === "connected" && isTauriRuntime()) {
+          const st = await api.audioStatus().catch(() => null);
+          if (!st || st.trackId !== msg.track.id) {
+            pendingRemoteSeekRef.current = targetPos;
+            await startTrackAtIndex(
+              msg.queue.length > 0 ? msg.queue : [msg.track],
+              msg.queue.length > 0 ? msg.queueIndex : 0,
+              { recordHistory: false }
+            );
+            return;
+          }
+          await api.audioResume().catch(() => {});
+        }
+        setIsPlaying(true);
+      } else if (!msg.isPlaying && isPlaying) {
+        if (connection.mode === "connected" && isTauriRuntime()) {
+          await api.audioPause().catch(() => {});
+        }
+        setIsPlaying(false);
+      }
+
+      if (Math.abs(positionRef.current - targetPos) > 1.8) {
+        setPositionSecs(targetPos);
+        if (connection.mode === "connected" && isTauriRuntime()) {
+          await api.audioSeek(targetPos).catch(() => {});
+        }
+      }
+    },
+    [connection.mode, currentTrack, isPlaying, startTrackAtIndex]
+  );
+
+  const handleJamMessageRef = useRef<(msg: JamMessage) => void>(() => {});
+  handleJamMessageRef.current = (msg: JamMessage) => {
+    const now = Date.now();
+    if (msg.type === "hello") {
+      setJamMembers((prev) => {
+        const exists = prev.some((m) => m.clientId === msg.senderId);
+        if (!exists) {
+          showToast(t("jam.toastMemberJoined", { name: msg.username }));
+        }
+        const filtered = prev.filter((m) => m.clientId !== msg.senderId);
+        return [
+          ...filtered,
+          { clientId: msg.senderId, username: msg.username, role: msg.role, lastSeenMs: now },
+        ];
+      });
+      if (jamRole === "host") {
+        broadcastJamSyncRef.current();
+      }
+      return;
+    }
+
+    if (msg.type === "leave") {
+      setJamMembers((prev) => {
+        const found = prev.find((m) => m.clientId === msg.senderId);
+        if (found) {
+          showToast(t("jam.toastMemberLeft", { name: msg.username }));
+        }
+        return prev.filter((m) => m.clientId !== msg.senderId);
+      });
+      return;
+    }
+
+    if (msg.type === "request_sync") {
+      if (jamRole === "host") {
+        broadcastJamSyncRef.current();
+      }
+      return;
+    }
+
+    if (msg.type === "sync" && jamRole === "guest") {
+      setJamMembers((prev) => {
+        const hasHost = prev.some((m) => m.clientId === msg.hostId);
+        if (hasHost) return prev;
+        return [
+          { clientId: msg.hostId, username: msg.hostName, role: "host", lastSeenMs: now },
+          ...prev,
+        ];
+      });
+      applyRemoteJamSync(msg);
+      return;
+    }
+
+    if (msg.type === "guest_action" && jamRole === "host") {
+      const act = msg.payload;
+      if (act.action === "add_to_queue") {
+        setQueue((prev) => [...prev, act.track]);
+        showToast(t("jam.toastGuestAdded", { name: msg.username, title: act.track.title }));
+        return;
+      }
+      if (act.action === "play_next") {
+        setQueue((prev) => {
+          const insertAt = prev.length === 0 ? 0 : Math.min(queueIndex + 1, prev.length);
+          const next = [...prev];
+          next.splice(insertAt, 0, act.track);
+          return next;
+        });
+        showToast(t("jam.toastGuestPlayNext", { name: msg.username, title: act.track.title }));
+        return;
+      }
+      if (!jamAllowGuestControl) return;
+      if (act.action === "toggle_play") handleTogglePlay();
+      else if (act.action === "next") handleNext();
+      else if (act.action === "previous") handlePrevious();
+      else if (act.action === "seek") handleSeek(act.positionSecs);
+      else if (act.action === "play_index") startTrackAtIndex(queue, act.index);
+    }
   };
 
-  const handlePlayNext = (track: Track) => {
-    setQueue((prev) => {
-      const insertAt = prev.length === 0 ? 0 : Math.min(queueIndex + 1, prev.length);
-      const next = [...prev];
-      next.splice(insertAt, 0, track);
-      return next;
+  // Broadcast Jam sync automatically whenever Host changes track, play/pause, queue, or permissions
+  useEffect(() => {
+    if (jamRole !== "host" || jamStatus !== "connected") return;
+    broadcastJamSync();
+  }, [jamRole, jamStatus, currentTrack?.id, isPlaying, queue, queueIndex, jamAllowGuestControl, broadcastJamSync]);
+
+  // Periodic presence heartbeat (every 8s) + Host sync heartbeat (every 5s while playing)
+  useEffect(() => {
+    if (!jamRole || jamStatus !== "connected") return;
+
+    const sendHello = () => {
+      jamClientRef.current?.send({
+        type: "hello",
+        senderId: selfClientIdRef.current,
+        username: jamDisplayName,
+        role: jamRole,
+        sentAtMs: Date.now(),
+      });
+      setJamMembers((prev) => {
+        const cutoff = Date.now() - 24_000;
+        return prev.filter(
+          (m) => m.clientId === selfClientIdRef.current || m.lastSeenMs >= cutoff
+        );
+      });
+    };
+
+    const presenceTimer = window.setInterval(sendHello, 8000);
+    const hostSyncTimer =
+      jamRole === "host"
+        ? window.setInterval(() => {
+            if (isPlaying) broadcastJamSyncRef.current();
+          }, 5000)
+        : null;
+
+    return () => {
+      window.clearInterval(presenceTimer);
+      if (hostSyncTimer !== null) window.clearInterval(hostSyncTimer);
+    };
+  }, [jamRole, jamStatus, jamDisplayName, isPlaying]);
+
+  const connectJamSession = useCallback(
+    (code: string, role: JamRole) => {
+      jamClientRef.current?.disconnect();
+      const normalized = normalizeRoomCode(code);
+      const selfMember: JamMember = {
+        clientId: selfClientIdRef.current,
+        username: jamDisplayName,
+        role,
+        lastSeenMs: Date.now(),
+      };
+
+      setJamRole(role);
+      setJamRoomCode(normalized);
+      setJamStatus("connecting");
+      setJamStatusError(null);
+      setJamMembers([selfMember]);
+
+      const client = new JamClient(normalized, selfClientIdRef.current, jamRelayUrl, {
+        onStatusChange: (status, detail) => {
+          setJamStatus(status);
+          setJamStatusError(detail ?? null);
+        },
+        onConnected: () => {
+          client.send({
+            type: "hello",
+            senderId: selfClientIdRef.current,
+            username: jamDisplayName,
+            role,
+            sentAtMs: Date.now(),
+          });
+          if (role === "host") {
+            window.setTimeout(() => broadcastJamSyncRef.current(), 250);
+          } else {
+            client.send({
+              type: "request_sync",
+              senderId: selfClientIdRef.current,
+              sentAtMs: Date.now(),
+            });
+          }
+        },
+        onMessage: (msg) => handleJamMessageRef.current(msg),
+      });
+
+      jamClientRef.current = client;
+      client.connect().catch((err) => {
+        setJamStatus("error");
+        setJamStatusError(String(err));
+      });
+    },
+    [jamDisplayName, jamRelayUrl]
+  );
+
+  const handleStartJam = useCallback(() => {
+    const code = generateRoomCode();
+    connectJamSession(code, "host");
+    navigator.clipboard?.writeText(code).catch(() => {});
+    showToast(t("jam.toastStarted", { code }));
+  }, [connectJamSession, showToast, t]);
+
+  const handleJoinJam = useCallback(
+    (code: string) => {
+      const normalized = normalizeRoomCode(code);
+      connectJamSession(normalized, "guest");
+      showToast(t("jam.toastJoined", { code: normalized }));
+    },
+    [connectJamSession, showToast, t]
+  );
+
+  const handleLeaveJam = useCallback(() => {
+    if (jamClientRef.current) {
+      jamClientRef.current.send({
+        type: "leave",
+        senderId: selfClientIdRef.current,
+        username: jamDisplayName,
+        sentAtMs: Date.now(),
+      });
+      jamClientRef.current.disconnect();
+      jamClientRef.current = null;
+    }
+    pendingRemoteSeekRef.current = null;
+    setJamRole(null);
+    setJamRoomCode("");
+    setJamStatus("idle");
+    setJamStatusError(null);
+    setJamMembers([]);
+    showToast(t("jam.toastEnded"));
+  }, [jamDisplayName, showToast, t]);
+
+  const handleResyncJam = useCallback(() => {
+    if (jamRole !== "guest" || !jamClientRef.current) return;
+    jamClientRef.current.send({
+      type: "request_sync",
+      senderId: selfClientIdRef.current,
+      sentAtMs: Date.now(),
     });
-    showToast(t("toast.playingNext", { title: track.title }));
-  };
+  }, [jamRole]);
+
+  const handleJamRelayUrlChange = useCallback((url: string) => {
+    setJamRelayUrl(url);
+    try {
+      localStorage.setItem(JAM_RELAY_STORAGE_KEY, url);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  // Cleanly disconnect Jam on unmount
+  useEffect(() => {
+    return () => {
+      jamClientRef.current?.disconnect();
+    };
+  }, []);
 
   const handleAddCollectionToQueue = () => {
     if (activeCollection.tracks.length === 0) return;
@@ -1668,6 +2225,7 @@ export default function App() {
   };
 
   const toggleDrawer = (drawer: "queue" | "lyrics") => {
+    setShowJamDrawer(false);
     setActiveDrawer((prev) => (prev === drawer ? null : drawer));
   };
 
@@ -1728,11 +2286,17 @@ export default function App() {
         connection={connection}
         discordStatus={discordStatus}
         isRefreshing={isRefreshing}
+        jamActive={jamRole !== null}
+        jamMemberCount={jamMembers.length}
         canGoBack={canGoBack}
         canGoForward={canGoForward}
         onGoBack={handleGoBack}
         onGoForward={handleGoForward}
         onRefresh={handleRefreshLibrary}
+        onToggleJam={() => {
+          setActiveDrawer(null);
+          setShowJamDrawer((prev) => !prev);
+        }}
         onOpenShortcuts={() => setShowShortcutsModal(true)}
         onOpenLogin={handleOpenSettings}
       />
@@ -2279,6 +2843,27 @@ export default function App() {
             setQueueIndex((i) => Math.max(0, i - 1));
           }
         }}
+      />
+
+      {/* LiquidSonic Jam (Listen Together) Drawer */}
+      <JamDrawer
+        isOpen={showJamDrawer}
+        active={jamRole !== null}
+        role={jamRole}
+        roomCode={jamRoomCode}
+        status={jamStatus}
+        statusError={jamStatusError}
+        members={jamMembers}
+        selfClientId={selfClientIdRef.current}
+        allowGuestControl={jamAllowGuestControl}
+        relayUrl={jamRelayUrl}
+        onClose={() => setShowJamDrawer(false)}
+        onStartJam={handleStartJam}
+        onJoinJam={handleJoinJam}
+        onLeaveJam={handleLeaveJam}
+        onResync={handleResyncJam}
+        onToggleAllowGuestControl={setJamAllowGuestControl}
+        onRelayUrlChange={handleJamRelayUrlChange}
       />
 
       {/* Keyboard & Mouse Shortcuts Cheatsheet Modal */}

@@ -26,6 +26,7 @@ An ultra-lightweight **Navidrome / OpenSubsonic** desktop music client built wit
 - **Full Paginated Library & Sorting:** Loads all albums, artists, and songs via paginated OpenSubsonic endpoints; `Songs` defaults to **Recently Added (Newest First)** with instant `F5` / `Ctrl+R` refresh without interrupting playback.
 - **Session Persistence:** Opens directly to **Home** with your last played song, queue, volume, shuffle, and repeat state restored per server.
 - **Discord Rich Presence:** Native `Listening` activity with live song progress bar and privacy-safe public cover artwork (no private Navidrome URLs or tokens are ever sent to Discord).
+- **LiquidSonic Jam (Listen Together):** Spotify Jam-style real-time synchronized listening with friends on the same Navidrome server — zero-setup AES-256-GCM end-to-end encrypted rooms via 6-character codes (`LS-XXXXXX`), shared queue, optional guest playback controls, automatic drift correction, and optional self-hosted WebSocket relay (`jam-server/`).
 - **System Tray & Global Media Keys:** Minimizes to the system tray on close and supports `MediaPlayPause`, `MediaTrackNext`, and `MediaTrackPrevious` globally.
 - **Built-in Demo Mode:** Try the full Liquid Glass interface and player immediately without connecting to a server.
 - **Multi-Language Localization (EN / TR):** Instant runtime switching between **English** and **Türkçe** via the titlebar or Settings modal, with OS language auto-detection and `localStorage` persistence.

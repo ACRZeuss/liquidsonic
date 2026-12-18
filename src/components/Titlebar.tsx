@@ -12,6 +12,7 @@ import {
   Radio,
   RefreshCw,
   Sparkles,
+  Users,
   X,
 } from "lucide-react";
 import { useI18n } from "../i18n/I18nContext";
@@ -22,11 +23,14 @@ interface TitlebarProps {
   connection: ConnectionState;
   discordStatus: DiscordRpcStatus;
   isRefreshing: boolean;
+  jamActive: boolean;
+  jamMemberCount: number;
   canGoBack: boolean;
   canGoForward: boolean;
   onGoBack: () => void;
   onGoForward: () => void;
   onRefresh: () => void;
+  onToggleJam: () => void;
   onOpenShortcuts: () => void;
   onOpenLogin: (initialTab?: "server" | "discord") => void;
 }
@@ -35,11 +39,14 @@ export function Titlebar({
   connection,
   discordStatus,
   isRefreshing,
+  jamActive,
+  jamMemberCount,
   canGoBack,
   canGoForward,
   onGoBack,
   onGoForward,
   onRefresh,
+  onToggleJam,
   onOpenShortcuts,
   onOpenLogin,
 }: TitlebarProps) {
@@ -143,6 +150,22 @@ export function Titlebar({
                 ? t("titlebar.discordRpc")
                 : t("titlebar.discordWaiting")}
           </span>
+        </button>
+
+        <button
+          onClick={onToggleJam}
+          className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+            jamActive
+              ? "border-fuchsia-400/45 bg-fuchsia-500/20 text-fuchsia-100 shadow-[0_0_16px_rgba(217,70,239,0.28)]"
+              : "border-white/12 bg-white/[0.06] text-white/75 hover:bg-white/14 hover:text-white"
+          }`}
+          title={t("jam.pillTooltip")}
+        >
+          {jamActive && (
+            <span className="h-1.5 w-1.5 rounded-full bg-fuchsia-400 shadow-[0_0_8px_rgba(232,121,249,0.95)] animate-pulse" />
+          )}
+          <Users className="h-3 w-3 text-fuchsia-300" />
+          <span>{jamActive ? `${t("jam.pill")} · ${jamMemberCount}` : t("jam.pill")}</span>
         </button>
 
         <button
