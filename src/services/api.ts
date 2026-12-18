@@ -84,7 +84,7 @@ export const api = {
 
   getAllAlbums(
     listType: "newest" | "recent" | "alphabeticalByName" = "newest",
-    maxCount = 1500
+    maxCount = 20000
   ): Promise<AlbumSummary[]> {
     return invoke<AlbumSummary[]>("subsonic_get_all_albums", {
       listType,
@@ -100,7 +100,7 @@ export const api = {
     return invoke<AlbumSummary[]>("subsonic_get_artist_albums", { artistId });
   },
 
-  getAllSongs(maxCount = 3000): Promise<Track[]> {
+  getAllSongs(maxCount = 50000): Promise<Track[]> {
     return invoke<Track[]>("subsonic_get_all_songs", { maxCount });
   },
 

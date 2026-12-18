@@ -504,9 +504,9 @@ export default function App() {
       const [pls, recentPlayed, fullAlbums, fullArtists, fullSongs] = await Promise.all([
         api.getPlaylists().catch(() => [] as PlaylistSummary[]),
         api.getAlbumList2("recent", 24, 0).catch(() => [] as AlbumSummary[]),
-        api.getAllAlbums("newest", 1500).catch(() => [] as AlbumSummary[]),
+        api.getAllAlbums("newest", 20000).catch(() => [] as AlbumSummary[]),
         api.getArtists().catch(() => [] as ArtistSummary[]),
-        api.getAllSongs(3000).catch(() => [] as Track[]),
+        api.getAllSongs(50000).catch(() => [] as Track[]),
       ]);
 
       const effectiveAlbums = fullAlbums.length > 0 ? fullAlbums : recentPlayed;
@@ -1503,9 +1503,9 @@ export default function App() {
       const [pls, recentPlayed, fullAlbums, fullArtists, fullSongs] = await Promise.all([
         api.getPlaylists(),
         api.getAlbumList2("recent", 24, 0),
-        api.getAllAlbums("newest", 1500),
+        api.getAllAlbums("newest", 20000),
         api.getArtists().catch(() => [] as ArtistSummary[]),
-        api.getAllSongs(3000).catch(() => [] as Track[]),
+        api.getAllSongs(50000).catch(() => [] as Track[]),
       ]);
 
       const effectiveAlbums = fullAlbums.length > 0 ? fullAlbums : recentPlayed;

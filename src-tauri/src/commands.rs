@@ -179,7 +179,7 @@ pub async fn subsonic_get_all_albums(
         .subsonic
         .get_all_albums(
             list_type.as_deref().unwrap_or("newest"),
-            max_count.unwrap_or(1500),
+            max_count.unwrap_or(20_000),
         )
         .await
         .map_err(|e| e.to_string())
@@ -215,7 +215,7 @@ pub async fn subsonic_get_all_songs(
 ) -> Result<Vec<Track>, String> {
     state
         .subsonic
-        .get_all_songs(max_count.unwrap_or(3000))
+        .get_all_songs(max_count.unwrap_or(50_000))
         .await
         .map_err(|e| e.to_string())
 }
