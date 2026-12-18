@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   ListMusic,
   Loader2,
@@ -66,6 +66,17 @@ export function FloatingPlayer({
   const { t } = useI18n();
   const [prevVolume, setPrevVolume] = useState(0.85);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
+  const [showVolumePopover, setShowVolumePopover] = useState(false);
+  const volumeTrackRef = useRef<HTMLDivElement>(null);
+
+  const updateVolumeFromPointer = (clientY: number) => {
+    const track = volumeTrackRef.current;
+    if (!track) return;
+    const rect = track.getBoundingClientRect();
+    const ratio = 1 - (clientY - rect.top) / rect.height;
+    const clamped = Math.min(1, Math.max(0, Number(ratio.toFixed(2))));
+    onVolumeChange(clamped);
+  };
 
   const safeDuration = durationSecs > 0 ? durationSecs : currentTrack?.duration ?? 0;
   const progressPercent = safeDuration > 0 ? Math.min(100, (positionSecs / safeDuration) * 100) : 0;
@@ -288,20 +299,65 @@ export function FloatingPlayer({
             <ListMusic className="h-4 w-4" />
           </button>
 
+          {/* Compact Volume Button + Vertical Pop-Up Liquid Glass Slider on Hover */}
           <div
+            onMouseEnter={() => setShowVolumePopover(true)}
+            onMouseLeave={() => setShowVolumePopover(false)}
             onWheel={(e) => {
               e.preventDefault();
               const step = e.shiftKey ? 0.05 : 0.02;
               const delta = e.deltaY < 0 ? step : -step;
               onVolumeChange(Math.min(1, Math.max(0, Number((volume + delta).toFixed(2)))));
             }}
-            title={`${t("player.volumeLabel")}: ${Math.round(volume * 100)}%`}
-            className="ml-0.5 flex items-center gap-1.5 pl-1"
+            className="relative flex items-center"
           >
+            {showVolumePopover && (
+              <div className="absolute bottom-full left-1/2 -translate-x-1/2 pb-2.5 z-40">
+                <div className="glass-floating flex flex-col items-center gap-2.5 rounded-full px-2.5 py-3 shadow-2xl">
+                  <span className="text-[10px] font-semibold tabular-nums text-white/80">
+                    {Math.round(volume * 100)}%
+                  </span>
+                  <div
+                    ref={volumeTrackRef}
+                    role="slider"
+                    aria-label={t("player.volumeLabel")}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={Math.round(volume * 100)}
+                    onPointerDown={(e) => {
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                      updateVolumeFromPointer(e.clientY);
+                    }}
+                    onPointerMove={(e) => {
+                      if (e.buttons === 1) {
+                        updateVolumeFromPointer(e.clientY);
+                      }
+                    }}
+                    className="relative flex h-28 w-5 cursor-pointer items-center justify-center touch-none"
+                  >
+                    <div className="relative h-full w-1.5 overflow-hidden rounded-full bg-white/20">
+                      <div
+                        className="absolute inset-x-0 bottom-0 rounded-full bg-white shadow-[0_0_10px_rgba(255,255,255,0.75)]"
+                        style={{ height: `${Math.round(volume * 100)}%` }}
+                      />
+                    </div>
+                    <div
+                      className="pointer-events-none absolute left-1/2 h-3 w-3 -translate-x-1/2 translate-y-1/2 rounded-full bg-white shadow-[0_0_8px_rgba(255,255,255,0.8)]"
+                      style={{ bottom: `${Math.round(volume * 100)}%` }}
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
             <button
               onClick={handleToggleMute}
-              title={volume === 0 ? t("player.unmute") : t("player.mute")}
-              className="flex h-8 w-8 items-center justify-center rounded-full text-white/80 hover:bg-white/12 hover:text-white transition"
+              title={`${volume === 0 ? t("player.unmute") : t("player.mute")} (${Math.round(volume * 100)}%)`}
+              className={`flex h-8 w-8 items-center justify-center rounded-full transition ${
+                showVolumePopover
+                  ? "bg-white/18 text-white"
+                  : "text-white/80 hover:bg-white/12 hover:text-white"
+              }`}
             >
               {volume === 0 ? (
                 <VolumeX className="h-4 w-4" />
@@ -309,27 +365,6 @@ export function FloatingPlayer({
                 <Volume2 className="h-4 w-4" />
               )}
             </button>
-            <div className="group/vol relative flex h-4 w-24 items-center">
-              <div className="pointer-events-none absolute left-0 top-1/2 h-[3.5px] w-full -translate-y-1/2 overflow-hidden rounded-full bg-white/22 transition-all group-hover/vol:h-[5px]">
-                <div
-                  className="h-full rounded-full bg-white/95"
-                  style={{ width: `${Math.round(volume * 100)}%` }}
-                />
-              </div>
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.01}
-                value={volume}
-                onChange={(e) => onVolumeChange(Number(e.target.value))}
-                className="liquid-slider relative z-10 w-full"
-                aria-label={t("player.volumeLabel")}
-              />
-            </div>
-            <span className="w-7 text-right text-[10px] font-medium tabular-nums text-white/55">
-              {Math.round(volume * 100)}%
-            </span>
           </div>
 
           <button
