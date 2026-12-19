@@ -110,36 +110,15 @@ jobs:
             /usr/libexec/PlistBuddy -c "Set :NSAppTransportSecurity:NSAllowsArbitraryLoads true" "${PLIST}"
           fi
 
-      - name: Build frontend & archive unsigned iOS App
-        run: |
-          npm run build
-          cd src-tauri/gen/apple
-          XCODEPROJ=$(find . -maxdepth 1 -name "*.xcodeproj" | head -n 1)
-          echo "Detected Xcode project: ${XCODEPROJ}"
-          xcodebuild -project "${XCODEPROJ}" -list
-          SCHEME=$(xcodebuild -project "${XCODEPROJ}" -list -json | python3 -c "import sys, json; schemes = json.load(sys.stdin)['project']['schemes']; print(next((s for s in schemes if 'iOS' in s or 'ios' in s.lower()), schemes[0]))")
-          echo "Detected Xcode scheme: ${SCHEME}"
-          xcodebuild archive \
-            -project "${XCODEPROJ}" \
-            -scheme "${SCHEME}" \
-            -configuration Release \
-            -sdk iphoneos \
-            -destination 'generic/platform=iOS' \
-            -archivePath "${GITHUB_WORKSPACE}/ios-build/LiquidSonic.xcarchive" \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
-            DEVELOPMENT_TEAM="" \
-            PROVISIONING_PROFILE_SPECIFIER=""
+      - name: Build unsigned iOS IPA with Tauri CLI
+        run: npx tauri ios build --ci --no-sign --target aarch64
 
-      - name: Package unsigned IPA (for AltStore / SideStore / Sideloadly)
+      - name: Collect unsigned IPA (for AltStore / SideStore / Sideloadly)
         run: |
-          mkdir -p ios-ipa/Payload
-          APP_PATH=$(find "${GITHUB_WORKSPACE}/ios-build/LiquidSonic.xcarchive/Products/Applications" -name "*.app" -maxdepth 2 | head -n 1)
-          echo "Found app bundle: ${APP_PATH}"
-          cp -R "${APP_PATH}" ios-ipa/Payload/
-          cd ios-ipa
-          zip -r "${GITHUB_WORKSPACE}/LiquidSonic-iOS-unsigned.ipa" Payload
+          IPA_PATH=$(find src-tauri/gen/apple/build -name "*.ipa" | head -n 1)
+          echo "Found IPA: ${IPA_PATH}"
+          cp "${IPA_PATH}" "${GITHUB_WORKSPACE}/LiquidSonic-iOS-unsigned.ipa"
+          ls -lh "${GITHUB_WORKSPACE}/LiquidSonic-iOS-unsigned.ipa"
 
       - name: Upload iOS IPA artifact
         uses: actions/upload-artifact@v4
