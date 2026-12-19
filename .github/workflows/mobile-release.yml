@@ -22,17 +22,24 @@ jobs:
         with:
           targets: aarch64-linux-android,armv7-linux-androideabi
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "21"
 
-      - uses: android-actions/setup-android@v3
-
-      - name: Install Android NDK 27
+      - name: Configure pre-installed Android SDK & install NDK 27
         run: |
-          yes | sdkmanager --install "ndk;27.2.12479018" "platforms;android-35" "build-tools;35.0.0"
-          echo "NDK_HOME=${ANDROID_HOME}/ndk/27.2.12479018" >> $GITHUB_ENV
+          SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=${SDK_DIR}" >> $GITHUB_ENV
+          echo "ANDROID_SDK_ROOT=${SDK_DIR}" >> $GITHUB_ENV
+          SDKMANAGER="${SDK_DIR}/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "${SDKMANAGER}" ]; then
+            SDKMANAGER=$(find "${SDK_DIR}" -name sdkmanager -type f 2>/dev/null | head -n 1)
+          fi
+          echo "Using sdkmanager: ${SDKMANAGER}"
+          yes | "${SDKMANAGER}" --sdk_root="${SDK_DIR}" --licenses > /dev/null 2>&1 || true
+          yes | "${SDKMANAGER}" --sdk_root="${SDK_DIR}" "ndk;27.2.12479018" "platforms;android-35" "build-tools;35.0.0"
+          echo "NDK_HOME=${SDK_DIR}/ndk/27.2.12479018" >> $GITHUB_ENV
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -41,7 +48,7 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Initialize Tauri Android project (if not present)
+      - name: Initialize Tauri Android project
         run: |
           if [ ! -d "src-tauri/gen/android" ]; then
             npx tauri android init --ci
@@ -54,8 +61,10 @@ jobs:
       - name: Sign APK for direct sideload installation
         run: |
           UNSIGNED_APK=$(find src-tauri/gen/android/app/build/outputs/apk -name "*.apk" | head -n 1)
-          keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=LiquidSonic,O=LiquidSonic,C=US"
-          "${ANDROID_HOME}/build-tools/35.0.0/apksigner" sign --ks debug.keystore --ks-pass pass:android --ks-key-alias androiddebugkey --key-pass pass:android --out LiquidSonic-Android-arm64.apk "${UNSIGNED_APK}"
+          echo "Found APK: ${UNSIGNED_APK}"
+          keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=LiquidSonic,O=LiquidSonic,C=US"
+          "${ANDROID_HOME}/build-tools/35.0.0/zipalign" -p -f 4 "${UNSIGNED_APK}" aligned.apk
+          "${ANDROID_HOME}/build-tools/35.0.0/apksigner" sign --ks debug.keystore --ks-pass pass:android --ks-key-alias androiddebugkey --key-pass pass:android --out LiquidSonic-Android-arm64.apk aligned.apk
 
       - name: Upload Android APK artifact
         uses: actions/upload-artifact@v4
@@ -87,27 +96,46 @@ jobs:
         run: npm ci
 
       - name: Initialize Tauri iOS project
-        run: npx tauri ios init --ci
+        run: |
+          npx tauri ios init --ci
+          ls -la src-tauri/gen/apple
 
-      - name: Build frontend & Rust iOS library (unsigned)
+      - name: Enable HTTP LAN Navidrome support in iOS Info.plist
+        run: |
+          PLIST=$(find src-tauri/gen/apple -name "Info.plist" -path "*iOS*" | head -n 1)
+          if [ -n "${PLIST}" ]; then
+            echo "Patching ${PLIST} for ATS arbitrary loads"
+            /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" "${PLIST}" || true
+            /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsArbitraryLoads bool true" "${PLIST}" || \
+            /usr/libexec/PlistBuddy -c "Set :NSAppTransportSecurity:NSAllowsArbitraryLoads true" "${PLIST}"
+          fi
+
+      - name: Build frontend & archive unsigned iOS App
         run: |
           npm run build
           cd src-tauri/gen/apple
-          xcodebuild \
-            -scheme liquidsonic_iOS \
-            -configuration release \
+          XCODEPROJ=$(find . -maxdepth 1 -name "*.xcodeproj" | head -n 1)
+          echo "Detected Xcode project: ${XCODEPROJ}"
+          xcodebuild -project "${XCODEPROJ}" -list
+          SCHEME=$(xcodebuild -project "${XCODEPROJ}" -list -json | python3 -c "import sys, json; schemes = json.load(sys.stdin)['project']['schemes']; print(next((s for s in schemes if 'iOS' in s or 'ios' in s.lower()), schemes[0]))")
+          echo "Detected Xcode scheme: ${SCHEME}"
+          xcodebuild archive \
+            -project "${XCODEPROJ}" \
+            -scheme "${SCHEME}" \
+            -configuration Release \
             -sdk iphoneos \
             -destination 'generic/platform=iOS' \
+            -archivePath "${GITHUB_WORKSPACE}/ios-build/LiquidSonic.xcarchive" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
-            BUILD_DIR="${GITHUB_WORKSPACE}/ios-build" \
-            build
+            DEVELOPMENT_TEAM="" \
+            PROVISIONING_PROFILE_SPECIFIER=""
 
       - name: Package unsigned IPA (for AltStore / SideStore / Sideloadly)
         run: |
           mkdir -p ios-ipa/Payload
-          APP_PATH=$(find "${GITHUB_WORKSPACE}/ios-build" -name "*.app" -maxdepth 3 | head -n 1)
+          APP_PATH=$(find "${GITHUB_WORKSPACE}/ios-build/LiquidSonic.xcarchive/Products/Applications" -name "*.app" -maxdepth 2 | head -n 1)
           echo "Found app bundle: ${APP_PATH}"
           cp -R "${APP_PATH}" ios-ipa/Payload/
           cd ios-ipa
