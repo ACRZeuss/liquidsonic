@@ -551,6 +551,29 @@ impl SubsonicClient {
         })
     }
 
+    /// Reports "Now Playing" (`submission = false`) or submits a completed play/scrobble
+    /// (`submission = true`) to Navidrome / Subsonic via `/rest/scrobble`.
+    pub async fn scrobble(
+        &self,
+        track_id: &str,
+        submission: bool,
+        time_ms: Option<u64>,
+    ) -> Result<(), SubsonicError> {
+        let mut params: Vec<(&str, String)> = vec![
+            ("id", track_id.to_string()),
+            (
+                "submission",
+                if submission { "true" } else { "false" }.to_string(),
+            ),
+        ];
+        if let Some(ms) = time_ms {
+            params.push(("time", ms.to_string()));
+        }
+
+        let _ = self.request_json("scrobble", &params).await?;
+        Ok(())
+    }
+
     pub async fn get_lyrics(&self, artist: &str, title: &str) -> Result<Option<String>, SubsonicError> {
         let root = self
             .request_json(

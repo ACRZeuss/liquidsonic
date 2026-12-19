@@ -221,6 +221,18 @@ export default function App() {
   );
   const [audioError, setAudioError] = useState<string | null>(null);
   const playbackHydratedRef = useRef<boolean>(!isTauriRuntime());
+  const [playSessionSeq, setPlaySessionSeq] = useState(0);
+  const scrobbleSessionRef = useRef<{
+    key: string;
+    trackId: string;
+    startedAtMs: number;
+    nowPlayingSentAtMs: number | null;
+    scrobbled: boolean;
+    accumulatedMs: number;
+    activeSinceMs: number | null;
+  } | null>(null);
+  const connectionModeRef = useRef(connection.mode);
+  connectionModeRef.current = connection.mode;
 
   // Overlays & toast feedback
   const [activeDrawer, setActiveDrawer] = useState<"queue" | "lyrics" | null>(null);
@@ -741,11 +753,13 @@ export default function App() {
       setPositionSecs(0);
       setDurationSecs(track.duration);
       setAudioError(null);
+      setPlaySessionSeq((seq) => seq + 1);
 
       if (connection.mode === "connected" && isTauriRuntime()) {
         setIsLoadingAudio(true);
         try {
           await api.audioPlayTrack(track.id, track.duration);
+          setIsPlaying(true);
         } catch (err) {
           setAudioError(String(err));
           setIsPlaying(false);
@@ -1080,6 +1094,83 @@ export default function App() {
     }
   }, [connection.mode, isPlaying, isLoadingAudio, durationSecs, currentTrack]);
 
+  // Navidrome / Subsonic Now Playing (submission=false) & Scrobble (submission=true)
+  // Uses wall-clock timer so Recently Played, Most Played, and PLAYS stay accurate even when minimized to tray
+  useEffect(() => {
+    if (connection.mode !== "connected" || !isTauriRuntime() || !currentTrack) {
+      const existing = scrobbleSessionRef.current;
+      if (existing && existing.activeSinceMs !== null) {
+        existing.accumulatedMs += Date.now() - existing.activeSinceMs;
+        existing.activeSinceMs = null;
+      }
+      return;
+    }
+
+    const sessionKey = `${currentTrack.id}#${playSessionSeq}`;
+    if (!scrobbleSessionRef.current || scrobbleSessionRef.current.key !== sessionKey) {
+      scrobbleSessionRef.current = {
+        key: sessionKey,
+        trackId: currentTrack.id,
+        startedAtMs: Date.now(),
+        nowPlayingSentAtMs: null,
+        scrobbled: false,
+        accumulatedMs: 0,
+        activeSinceMs: null,
+      };
+    }
+
+    const session = scrobbleSessionRef.current;
+
+    if (!isPlaying) {
+      if (session.activeSinceMs !== null) {
+        session.accumulatedMs += Date.now() - session.activeSinceMs;
+        session.activeSinceMs = null;
+      }
+      return;
+    }
+
+    const now = Date.now();
+    const shouldRefreshNowPlaying =
+      session.nowPlayingSentAtMs === null ||
+      (session.activeSinceMs === null &&
+        session.accumulatedMs > 0 &&
+        now - session.nowPlayingSentAtMs > 25_000);
+
+    if (shouldRefreshNowPlaying) {
+      session.nowPlayingSentAtMs = now;
+      api.scrobble(session.trackId, false).catch(() => {});
+    }
+
+    if (session.activeSinceMs === null) {
+      session.activeSinceMs = now;
+    }
+
+    let timerId: number | null = null;
+    if (!session.scrobbled) {
+      const dur = durationSecs > 0 ? durationSecs : currentTrack.duration || 0;
+      const thresholdMs = dur > 0 ? Math.min(Math.max(dur * 0.5, 10), 240) * 1000 : 30_000;
+      const elapsedMs = session.accumulatedMs + (Date.now() - session.activeSinceMs);
+      const remainingMs = Math.max(0, thresholdMs - elapsedMs);
+
+      timerId = window.setTimeout(() => {
+        const cur = scrobbleSessionRef.current;
+        if (!cur || cur.key !== sessionKey || cur.scrobbled) return;
+        cur.scrobbled = true;
+        api.scrobble(cur.trackId, true, cur.startedAtMs).catch(() => {});
+      }, remainingMs);
+    }
+
+    return () => {
+      if (timerId !== null) {
+        window.clearTimeout(timerId);
+      }
+      if (session.activeSinceMs !== null) {
+        session.accumulatedMs += Date.now() - session.activeSinceMs;
+        session.activeSinceMs = null;
+      }
+    };
+  }, [connection.mode, currentTrack, playSessionSeq, isPlaying, durationSecs]);
+
   // Preload actual next track in background (works with Shuffle & forward history too!)
   useEffect(() => {
     if (connection.mode !== "connected" || !isTauriRuntime() || !isPlaying || isLoadingAudio) {
@@ -1160,6 +1251,15 @@ export default function App() {
         }
       }),
       listen("audio://track-ended", () => {
+        const sess = scrobbleSessionRef.current;
+        if (sess && !sess.scrobbled && connectionModeRef.current === "connected") {
+          const playedMs =
+            sess.accumulatedMs + (sess.activeSinceMs ? Date.now() - sess.activeSinceMs : 0);
+          if (playedMs >= 5000) {
+            sess.scrobbled = true;
+            api.scrobble(sess.trackId, true, sess.startedAtMs).catch(() => {});
+          }
+        }
         handleNextRef.current();
       }),
     ];

@@ -169,6 +169,7 @@ pub fn run() {
             commands::subsonic_get_lyrics,
             commands::subsonic_get_structured_lyrics,
             commands::subsonic_clear_cache,
+            commands::subsonic_scrobble,
             commands::audio_play_track,
             commands::audio_preload_track,
             commands::audio_pause,

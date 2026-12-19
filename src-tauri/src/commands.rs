@@ -292,6 +292,20 @@ pub async fn subsonic_clear_cache(state: State<'_, AppState>) -> Result<(), Stri
 }
 
 #[tauri::command]
+pub async fn subsonic_scrobble(
+    state: State<'_, AppState>,
+    track_id: String,
+    submission: bool,
+    time_ms: Option<u64>,
+) -> Result<(), String> {
+    state
+        .subsonic
+        .scrobble(&track_id, submission, time_ms)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 pub async fn audio_play_track(
     state: State<'_, AppState>,
     track_id: String,

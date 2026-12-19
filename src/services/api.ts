@@ -140,6 +140,14 @@ export const api = {
     return invoke("subsonic_clear_cache");
   },
 
+  scrobble(trackId: string, submission: boolean, timeMs?: number): Promise<void> {
+    return invoke("subsonic_scrobble", {
+      trackId,
+      submission,
+      timeMs: timeMs ?? null,
+    });
+  },
+
   audioPlayTrack(trackId: string, durationHint?: number): Promise<void> {
     return invoke("audio_play_track", { trackId, durationHint });
   },
