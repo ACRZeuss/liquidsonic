@@ -306,6 +306,33 @@ pub async fn subsonic_scrobble(
 }
 
 #[tauri::command]
+pub async fn subsonic_get_stream_url(
+    state: State<'_, AppState>,
+    track_id: String,
+) -> Result<String, String> {
+    state
+        .subsonic
+        .build_stream_url(&track_id)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlatformInfo {
+    pub os: String,
+    pub is_mobile: bool,
+}
+
+#[tauri::command]
+pub fn get_platform_info() -> PlatformInfo {
+    PlatformInfo {
+        os: std::env::consts::OS.to_string(),
+        is_mobile: cfg!(any(target_os = "android", target_os = "ios")),
+    }
+}
+
+#[tauri::command]
 pub async fn audio_play_track(
     state: State<'_, AppState>,
     track_id: String,

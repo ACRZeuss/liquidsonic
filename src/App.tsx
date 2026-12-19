@@ -2,11 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { ArrowLeft, ArrowUpDown, Disc3, Mic2, Music2, Play, Radio, Search, Sparkles } from "lucide-react";
 
+import { ConnectDrawer } from "./components/ConnectDrawer";
 import { CreatePlaylistModal } from "./components/CreatePlaylistModal";
 import { FloatingPlayer } from "./components/FloatingPlayer";
 import { FullscreenPlayer } from "./components/FullscreenPlayer";
 import { JamDrawer } from "./components/JamDrawer";
 import { LoginModal } from "./components/LoginModal";
+import { MobileNavBar } from "./components/MobileNavBar";
 import { PlaylistHero } from "./components/PlaylistHero";
 import { QueueLyricsDrawer } from "./components/QueueLyricsDrawer";
 import { ShortcutsModal } from "./components/ShortcutsModal";
@@ -23,12 +25,25 @@ import {
 import { useI18n } from "./i18n/I18nContext";
 import { api, isTauriRuntime } from "./services/api";
 import {
+  ConnectClient,
+  generateConnectCode,
+  normalizeConnectCode,
+} from "./services/connectService";
+import type {
+  ConnectCommand,
+  ConnectDeviceInfo,
+  ConnectDeviceKind,
+  ConnectMessage,
+  ConnectRemoteState,
+} from "./services/connectService";
+import {
   compactJamQueue,
   createClientId,
   generateRoomCode,
   JamClient,
   normalizeRoomCode,
 } from "./services/jamService";
+import { mobileAudio } from "./services/mobileAudio";
 import type {
   JamMember,
   JamMessage,
@@ -62,6 +77,15 @@ import { formatAudioBadge, formatTotalDuration } from "./utils/format";
 const DISCORD_STORAGE_KEY = "liquidsonic.discord.settings";
 const LAST_PLAYBACK_STORAGE_KEY = "liquidsonic.lastPlayback.v1";
 const JAM_RELAY_STORAGE_KEY = "liquidsonic.jam.relayUrl";
+const CONNECT_CODE_STORAGE_KEY = "liquidsonic.connect.code";
+const CONNECT_ENABLED_STORAGE_KEY = "liquidsonic.connect.enabled";
+const CONNECT_NAME_STORAGE_KEY = "liquidsonic.connect.deviceName";
+const CONNECT_RELAY_STORAGE_KEY = "liquidsonic.connect.relayUrl";
+
+function detectInitialMobile(): boolean {
+  if (typeof navigator === "undefined") return false;
+  return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+}
 
 interface SavedPlaybackState {
   queue: Track[];
@@ -270,6 +294,55 @@ export default function App() {
       return "";
     }
   });
+
+  // Platform detection (Android / iOS vs Desktop)
+  const [isMobilePlatform, setIsMobilePlatform] = useState<boolean>(() => detectInitialMobile());
+  const isMobilePlatformRef = useRef<boolean>(isMobilePlatform);
+  isMobilePlatformRef.current = isMobilePlatform;
+
+  // LiquidSonic Connect (Spotify Connect-style PC <-> Mobile Remote Control & Handoff)
+  const connectDeviceIdRef = useRef<string>(createClientId());
+  const connectClientRef = useRef<ConnectClient | null>(null);
+  const [showConnectDrawer, setShowConnectDrawer] = useState(false);
+  const [connectActive, setConnectActive] = useState(false);
+  const [connectStatus, setConnectStatus] = useState<
+    "idle" | "connecting" | "connected" | "reconnecting" | "error"
+  >("idle");
+  const [connectStatusError, setConnectStatusError] = useState<string | null>(null);
+  const [connectCode, setConnectCode] = useState<string>(() => {
+    try {
+      return localStorage.getItem(CONNECT_CODE_STORAGE_KEY) || "";
+    } catch {
+      return "";
+    }
+  });
+  const [connectDeviceName, setConnectDeviceName] = useState<string>(() => {
+    try {
+      const saved = localStorage.getItem(CONNECT_NAME_STORAGE_KEY);
+      if (saved) return saved;
+    } catch {
+      // ignore
+    }
+    return detectInitialMobile() ? "LiquidSonic Mobile" : "LiquidSonic PC";
+  });
+  const [connectRelayUrl, setConnectRelayUrl] = useState<string>(() => {
+    try {
+      return localStorage.getItem(CONNECT_RELAY_STORAGE_KEY) || "";
+    } catch {
+      return "";
+    }
+  });
+  const [connectDevices, setConnectDevices] = useState<ConnectDeviceInfo[]>([]);
+  const [connectTargetDeviceId, setConnectTargetDeviceId] = useState<string | null>(null);
+  const [remoteLivePosSecs, setRemoteLivePosSecs] = useState<number>(0);
+
+  const connectTargetIdRef = useRef<string | null>(connectTargetDeviceId);
+  connectTargetIdRef.current = connectTargetDeviceId;
+  const connectDeviceNameRef = useRef<string>(connectDeviceName);
+  connectDeviceNameRef.current = connectDeviceName;
+  const connectDevicesRef = useRef<ConnectDeviceInfo[]>(connectDevices);
+  connectDevicesRef.current = connectDevices;
+  const mobileSearchInputRef = useRef<HTMLInputElement>(null);
 
   // Navigation history for Mouse 4/5, Alt+Left/Right, and Titlebar Back/Forward buttons
   type NavHistoryEntry =
@@ -723,9 +796,37 @@ export default function App() {
     async (
       newQueue: Track[],
       index: number,
-      options?: { recordHistory?: boolean }
+      options?: { recordHistory?: boolean; forceLocal?: boolean; startPositionSecs?: number }
     ) => {
       if (index < 0 || index >= newQueue.length) return;
+
+      // If currently controlling a remote PC/device via LiquidSonic Connect, send play_queue directly there!
+      if (!options?.forceLocal && connectTargetIdRef.current && connectClientRef.current) {
+        const targetId = connectTargetIdRef.current;
+        const targetDev = connectDevicesRef.current.find((d) => d.deviceId === targetId);
+        const compacted = compactJamQueue(newQueue, index);
+        connectClientRef.current.send({
+          type: "command",
+          targetDeviceId: targetId,
+          senderId: connectDeviceIdRef.current,
+          senderName: connectDeviceNameRef.current,
+          payload: {
+            action: "play_queue",
+            tracks: compacted.queue,
+            index: compacted.queueIndex,
+            startPositionSecs: options?.startPositionSecs,
+          },
+          sentAtMs: Date.now(),
+        });
+        showToast(
+          t("connect.toastSentToRemote", {
+            title: newQueue[index].title,
+            device: targetDev?.deviceName ?? "PC",
+          })
+        );
+        return;
+      }
+
       const isSameQueue =
         newQueue.length === queue.length &&
         (newQueue === queue || newQueue[0]?.id === queue[0]?.id);
@@ -750,7 +851,7 @@ export default function App() {
       const track = newQueue[index];
       setQueue(newQueue);
       setQueueIndex(index);
-      setPositionSecs(0);
+      setPositionSecs(options?.startPositionSecs ?? 0);
       setDurationSecs(track.duration);
       setAudioError(null);
       setPlaySessionSeq((seq) => seq + 1);
@@ -758,8 +859,23 @@ export default function App() {
       if (connection.mode === "connected" && isTauriRuntime()) {
         setIsLoadingAudio(true);
         try {
-          await api.audioPlayTrack(track.id, track.duration);
-          setIsPlaying(true);
+          if (isMobilePlatformRef.current) {
+            const streamUrl = await api.getStreamUrl(track.id);
+            await mobileAudio.playUrl(streamUrl, track, resolveCover(track.coverArt));
+            if (options?.startPositionSecs && options.startPositionSecs > 0.5) {
+              mobileAudio.seek(options.startPositionSecs);
+            }
+            setIsLoadingAudio(false);
+            setIsPlaying(true);
+          } else {
+            await api.audioPlayTrack(track.id, track.duration);
+            setIsPlaying(true);
+            if (options?.startPositionSecs && options.startPositionSecs > 0.5) {
+              window.setTimeout(() => {
+                api.audioSeek(options.startPositionSecs!).catch(() => {});
+              }, 350);
+            }
+          }
         } catch (err) {
           setAudioError(String(err));
           setIsPlaying(false);
@@ -771,10 +887,22 @@ export default function App() {
         setIsPlaying(true);
       }
     },
-    [connection.mode, queue, queueIndex]
+    [connection.mode, queue, queueIndex, showToast, t]
   );
 
   const handleTogglePlay = useCallback(async () => {
+    if (connectTargetIdRef.current && connectClientRef.current) {
+      connectClientRef.current.send({
+        type: "command",
+        targetDeviceId: connectTargetIdRef.current,
+        senderId: connectDeviceIdRef.current,
+        senderName: connectDeviceNameRef.current,
+        payload: { action: "toggle_play" },
+        sentAtMs: Date.now(),
+      });
+      return;
+    }
+
     if (jamRole === "guest") {
       if (!jamAllowGuestControl) {
         showToast(t("jam.toastHostOnly"));
@@ -799,9 +927,25 @@ export default function App() {
 
     if (connection.mode === "connected" && isTauriRuntime()) {
       try {
+        if (isMobilePlatformRef.current) {
+          const st = mobileAudio.getStatus();
+          if (st.trackId !== currentTrack.id) {
+            await startTrackAtIndex(queue, queueIndex, { forceLocal: true });
+            return;
+          }
+          if (isPlaying) {
+            mobileAudio.pause();
+            setIsPlaying(false);
+          } else {
+            await mobileAudio.resume();
+            setIsPlaying(true);
+          }
+          return;
+        }
+
         const status = await api.audioStatus();
         if (status.trackId !== currentTrack.id) {
-          await startTrackAtIndex(queue, queueIndex);
+          await startTrackAtIndex(queue, queueIndex, { forceLocal: true });
           return;
         }
         if (isPlaying) {
@@ -832,7 +976,19 @@ export default function App() {
     startTrackAtIndex,
   ]);
 
-  const handleNext = useCallback(async () => {
+  const handleNext = useCallback(async (forceLocal = false) => {
+    if (!forceLocal && connectTargetIdRef.current && connectClientRef.current) {
+      connectClientRef.current.send({
+        type: "command",
+        targetDeviceId: connectTargetIdRef.current,
+        senderId: connectDeviceIdRef.current,
+        senderName: connectDeviceNameRef.current,
+        payload: { action: "next" },
+        sentAtMs: Date.now(),
+      });
+      return;
+    }
+
     if (jamRole === "guest") {
       if (!jamAllowGuestControl) {
         showToast(t("jam.toastHostOnly"));
@@ -905,7 +1061,19 @@ export default function App() {
     startTrackAtIndex,
   ]);
 
-  const handlePrevious = useCallback(async () => {
+  const handlePrevious = useCallback(async (forceLocal = false) => {
+    if (!forceLocal && connectTargetIdRef.current && connectClientRef.current) {
+      connectClientRef.current.send({
+        type: "command",
+        targetDeviceId: connectTargetIdRef.current,
+        senderId: connectDeviceIdRef.current,
+        senderName: connectDeviceNameRef.current,
+        payload: { action: "previous" },
+        sentAtMs: Date.now(),
+      });
+      return;
+    }
+
     if (jamRole === "guest") {
       if (!jamAllowGuestControl) {
         showToast(t("jam.toastHostOnly"));
@@ -925,7 +1093,11 @@ export default function App() {
     if (positionSecs > 4) {
       setPositionSecs(0);
       if (connection.mode === "connected" && isTauriRuntime()) {
-        await api.audioSeek(0).catch(() => {});
+        if (isMobilePlatformRef.current) {
+          mobileAudio.seek(0);
+        } else {
+          await api.audioSeek(0).catch(() => {});
+        }
       }
       return;
     }
@@ -959,7 +1131,20 @@ export default function App() {
   ]);
 
   const handleSeek = useCallback(
-    async (secs: number) => {
+    async (secs: number, forceLocal = false) => {
+      if (!forceLocal && connectTargetIdRef.current && connectClientRef.current) {
+        setRemoteLivePosSecs(secs);
+        connectClientRef.current.send({
+          type: "command",
+          targetDeviceId: connectTargetIdRef.current,
+          senderId: connectDeviceIdRef.current,
+          senderName: connectDeviceNameRef.current,
+          payload: { action: "seek", positionSecs: secs },
+          sentAtMs: Date.now(),
+        });
+        return;
+      }
+
       if (jamRole === "guest") {
         if (!jamAllowGuestControl) {
           showToast(t("jam.toastHostOnly"));
@@ -977,7 +1162,11 @@ export default function App() {
 
       setPositionSecs(secs);
       if (connection.mode === "connected" && isTauriRuntime()) {
-        await api.audioSeek(secs).catch(() => {});
+        if (isMobilePlatformRef.current) {
+          mobileAudio.seek(secs);
+        } else {
+          await api.audioSeek(secs).catch(() => {});
+        }
       }
       if (currentTrack && isPlaying) {
         pushDiscordPresence(currentTrack, true, secs, durationSecs);
@@ -1031,10 +1220,26 @@ export default function App() {
   );
 
   const handleVolumeChange = useCallback(
-    async (vol: number) => {
+    async (vol: number, forceLocal = false) => {
+      if (!forceLocal && connectTargetIdRef.current && connectClientRef.current) {
+        connectClientRef.current.send({
+          type: "command",
+          targetDeviceId: connectTargetIdRef.current,
+          senderId: connectDeviceIdRef.current,
+          senderName: connectDeviceNameRef.current,
+          payload: { action: "set_volume", volume: vol },
+          sentAtMs: Date.now(),
+        });
+        return;
+      }
+
       setVolume(vol);
       if (connection.mode === "connected" && isTauriRuntime()) {
-        await api.audioSetVolume(vol).catch(() => {});
+        if (isMobilePlatformRef.current) {
+          mobileAudio.setVolume(vol);
+        } else {
+          await api.audioSetVolume(vol).catch(() => {});
+        }
       }
     },
     [connection.mode]
@@ -1046,6 +1251,10 @@ export default function App() {
 
   useEffect(() => {
     if (connection.mode === "connected" && isTauriRuntime()) {
+      // On mobile, HTML5 <audio> pushes timeupdate/play/pause directly via mobileAudio callbacks!
+      if (isMobilePlatform) {
+        return;
+      }
       // Zero background IPC polling when idle/paused (saves CPU & React re-renders)
       if (!isPlaying && !isLoadingAudio) {
         return;
@@ -1577,6 +1786,9 @@ export default function App() {
   };
 
   const handleDisconnect = async () => {
+    if (isMobilePlatformRef.current) {
+      mobileAudio.stop();
+    }
     if (isTauriRuntime()) {
       await api.disconnectServer().catch(() => {});
       await api.discordClearPresence().catch(() => {});
@@ -1972,6 +2184,27 @@ export default function App() {
 
   const handleAddToQueue = useCallback(
     (track: Track) => {
+      if (connectTargetIdRef.current && connectClientRef.current) {
+        const targetDev = connectDevicesRef.current.find(
+          (d) => d.deviceId === connectTargetIdRef.current
+        );
+        connectClientRef.current.send({
+          type: "command",
+          targetDeviceId: connectTargetIdRef.current,
+          senderId: connectDeviceIdRef.current,
+          senderName: connectDeviceNameRef.current,
+          payload: { action: "add_to_queue", track },
+          sentAtMs: Date.now(),
+        });
+        showToast(
+          t("connect.toastSentToRemote", {
+            title: track.title,
+            device: targetDev?.deviceName ?? "PC",
+          })
+        );
+        return;
+      }
+
       if (jamRole === "guest" && jamClientRef.current) {
         jamClientRef.current.send({
           type: "guest_action",
@@ -1991,6 +2224,27 @@ export default function App() {
 
   const handlePlayNext = useCallback(
     (track: Track) => {
+      if (connectTargetIdRef.current && connectClientRef.current) {
+        const targetDev = connectDevicesRef.current.find(
+          (d) => d.deviceId === connectTargetIdRef.current
+        );
+        connectClientRef.current.send({
+          type: "command",
+          targetDeviceId: connectTargetIdRef.current,
+          senderId: connectDeviceIdRef.current,
+          senderName: connectDeviceNameRef.current,
+          payload: { action: "play_next", track },
+          sentAtMs: Date.now(),
+        });
+        showToast(
+          t("connect.toastSentToRemote", {
+            title: track.title,
+            device: targetDev?.deviceName ?? "PC",
+          })
+        );
+        return;
+      }
+
       if (jamRole === "guest" && jamClientRef.current) {
         jamClientRef.current.send({
           type: "guest_action",
@@ -2525,12 +2779,597 @@ export default function App() {
     startTrackAtIndex(shuffled, 0);
   };
 
+  // ---- Platform Detection + Mobile HTML5 Audio / MediaSession Bridge ----
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    api
+      .getPlatformInfo()
+      .then((info) => {
+        setIsMobilePlatform(info.isMobile);
+        if (!localStorage.getItem(CONNECT_NAME_STORAGE_KEY)) {
+          setConnectDeviceName(
+            info.isMobile
+              ? info.os === "ios"
+                ? "LiquidSonic iPhone"
+                : "LiquidSonic Android"
+              : "LiquidSonic PC"
+          );
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!isMobilePlatform) return;
+    mobileAudio.setVolume(volume);
+    mobileAudio.setCallbacks({
+      onEnded: () => {
+        const sess = scrobbleSessionRef.current;
+        if (sess && !sess.scrobbled && connectionModeRef.current === "connected") {
+          const playedMs =
+            sess.accumulatedMs + (sess.activeSinceMs ? Date.now() - sess.activeSinceMs : 0);
+          if (playedMs >= 5000) {
+            sess.scrobbled = true;
+            api.scrobble(sess.trackId, true, sess.startedAtMs).catch(() => {});
+          }
+        }
+        handleNextRef.current(true);
+      },
+      onNext: () => {
+        handleNextRef.current(true);
+      },
+      onPrevious: () => {
+        handlePrevious(true);
+      },
+      onPlay: () => {
+        mobileAudio.resume().then(() => setIsPlaying(true)).catch(() => {});
+      },
+      onPause: () => {
+        mobileAudio.pause();
+        setIsPlaying(false);
+      },
+      onSeek: (secs) => {
+        handleSeek(secs, true);
+      },
+      onStatusChange: (st) => {
+        setIsPlaying(st.isPlaying);
+        setIsLoadingAudio(st.isLoading);
+        setPositionSecs(st.positionSecs);
+        if (st.durationSecs > 0) setDurationSecs(st.durationSecs);
+        if (st.error) setAudioError(st.error);
+      },
+    });
+  }, [isMobilePlatform, handlePrevious, handleSeek, volume]);
+
+  // Keep mobile lockscreen / notification artwork updated once cover art loads
+  useEffect(() => {
+    if (!isMobilePlatform || !currentTrack) return;
+    mobileAudio.updateMetadata(currentTrack, resolveCover(currentTrack.coverArt));
+  }, [isMobilePlatform, currentTrack, coverMap]);
+
+  // ---- LiquidSonic Connect (Spotify Connect-style PC <-> Mobile Remote Control & Handoff) ----
+  const selfConnectDeviceKind: ConnectDeviceKind = isMobilePlatform ? "mobile" : "desktop";
+
+  const broadcastConnectState = useCallback(
+    (overridePosSecs?: number) => {
+      if (!connectClientRef.current) return;
+      const compacted = compactJamQueue(queue, queueIndex);
+      const payload: ConnectRemoteState = {
+        deviceId: connectDeviceIdRef.current,
+        deviceName: connectDeviceNameRef.current || (isMobilePlatformRef.current ? "LiquidSonic Mobile" : "LiquidSonic PC"),
+        deviceKind: isMobilePlatformRef.current ? "mobile" : "desktop",
+        track: currentTrack ?? null,
+        queue: compacted.queue,
+        queueIndex: compacted.queueIndex,
+        isPlaying,
+        positionSecs: overridePosSecs ?? positionSecs,
+        durationSecs: durationSecs > 0 ? durationSecs : currentTrack?.duration ?? 0,
+        volume,
+        isShuffled,
+        repeatMode,
+        sentAtMs: Date.now(),
+      };
+      connectClientRef.current.send({
+        type: "state",
+        senderId: connectDeviceIdRef.current,
+        ...payload,
+      });
+    },
+    [currentTrack, durationSecs, isPlaying, isShuffled, positionSecs, queue, queueIndex, repeatMode, volume]
+  );
+
+  const broadcastConnectStateRef = useRef(broadcastConnectState);
+  broadcastConnectStateRef.current = broadcastConnectState;
+
+  const executeIncomingConnectCommand = useCallback(
+    async (cmd: ConnectCommand) => {
+      switch (cmd.action) {
+        case "toggle_play": {
+          if (connection.mode === "connected" && isTauriRuntime()) {
+            if (isMobilePlatformRef.current) {
+              if (isPlaying) {
+                mobileAudio.pause();
+                setIsPlaying(false);
+              } else {
+                await mobileAudio.resume().catch(() => {});
+                setIsPlaying(true);
+              }
+            } else {
+              const st = await api.audioStatus().catch(() => null);
+              if (st && st.trackId !== currentTrack?.id && queue.length > 0) {
+                await startTrackAtIndex(queue, queueIndex, { forceLocal: true });
+              } else if (isPlaying) {
+                await api.audioPause().catch(() => {});
+                setIsPlaying(false);
+              } else {
+                await api.audioResume().catch(() => {});
+                setIsPlaying(true);
+              }
+            }
+          } else {
+            setIsPlaying((prev) => !prev);
+          }
+          break;
+        }
+        case "play": {
+          if (!isPlaying) {
+            if (connection.mode === "connected" && isTauriRuntime()) {
+              if (isMobilePlatformRef.current) {
+                await mobileAudio.resume().catch(() => {});
+              } else {
+                await api.audioResume().catch(() => {});
+              }
+            }
+            setIsPlaying(true);
+          }
+          break;
+        }
+        case "pause": {
+          if (isPlaying) {
+            if (connection.mode === "connected" && isTauriRuntime()) {
+              if (isMobilePlatformRef.current) {
+                mobileAudio.pause();
+              } else {
+                await api.audioPause().catch(() => {});
+              }
+            }
+            setIsPlaying(false);
+          }
+          break;
+        }
+        case "next": {
+          await handleNext(true);
+          break;
+        }
+        case "previous": {
+          await handlePrevious(true);
+          break;
+        }
+        case "seek": {
+          await handleSeek(cmd.positionSecs, true);
+          break;
+        }
+        case "set_volume": {
+          await handleVolumeChange(cmd.volume, true);
+          break;
+        }
+        case "toggle_shuffle": {
+          setIsShuffled((s) => !s);
+          break;
+        }
+        case "cycle_repeat": {
+          setRepeatMode((prev) => (prev === "off" ? "all" : prev === "all" ? "one" : "off"));
+          break;
+        }
+        case "play_queue": {
+          if (cmd.tracks.length > 0) {
+            const safeIdx = Math.max(0, Math.min(cmd.index, cmd.tracks.length - 1));
+            await startTrackAtIndex(cmd.tracks, safeIdx, {
+              forceLocal: true,
+              startPositionSecs: cmd.startPositionSecs,
+            });
+          }
+          break;
+        }
+        case "play_index": {
+          if (cmd.index >= 0 && cmd.index < queue.length) {
+            await startTrackAtIndex(queue, cmd.index, { forceLocal: true });
+          }
+          break;
+        }
+        case "add_to_queue": {
+          setQueue((prev) => [...prev, cmd.track]);
+          break;
+        }
+        case "play_next": {
+          setQueue((prev) => {
+            const insertAt = prev.length === 0 ? 0 : Math.min(queueIndex + 1, prev.length);
+            const next = [...prev];
+            next.splice(insertAt, 0, cmd.track);
+            return next;
+          });
+          break;
+        }
+      }
+      window.setTimeout(() => broadcastConnectStateRef.current(), 220);
+    },
+    [
+      connection.mode,
+      currentTrack?.id,
+      handleNext,
+      handlePrevious,
+      handleSeek,
+      handleVolumeChange,
+      isPlaying,
+      queue,
+      queueIndex,
+      startTrackAtIndex,
+    ]
+  );
+
+  const executeIncomingConnectCommandRef = useRef(executeIncomingConnectCommand);
+  executeIncomingConnectCommandRef.current = executeIncomingConnectCommand;
+
+  const handleConnectMessage = useCallback((msg: ConnectMessage) => {
+    if (msg.type === "announce") {
+      if (msg.deviceId === connectDeviceIdRef.current) return;
+      setConnectDevices((prev) => {
+        const existing = prev.find((d) => d.deviceId === msg.deviceId);
+        const updated: ConnectDeviceInfo = {
+          deviceId: msg.deviceId,
+          deviceName: msg.deviceName,
+          deviceKind: msg.deviceKind,
+          lastSeenMs: Date.now(),
+          state: existing?.state ?? null,
+        };
+        const next = prev.filter((d) => d.deviceId !== msg.deviceId);
+        return [...next, updated];
+      });
+      broadcastConnectStateRef.current();
+    } else if (msg.type === "offline") {
+      if (msg.deviceId === connectDeviceIdRef.current) return;
+      setConnectDevices((prev) => prev.filter((d) => d.deviceId !== msg.deviceId));
+      if (connectTargetIdRef.current === msg.deviceId) {
+        setConnectTargetDeviceId(null);
+      }
+    } else if (msg.type === "request_state") {
+      if (msg.senderId === connectDeviceIdRef.current) return;
+      broadcastConnectStateRef.current();
+    } else if (msg.type === "state") {
+      if (msg.deviceId === connectDeviceIdRef.current) return;
+      if (msg.track?.coverArt) {
+        ensureCoverArtRef.current(msg.track.coverArt);
+      }
+      setConnectDevices((prev) => {
+        const updated: ConnectDeviceInfo = {
+          deviceId: msg.deviceId,
+          deviceName: msg.deviceName,
+          deviceKind: msg.deviceKind,
+          lastSeenMs: Date.now(),
+          state: {
+            deviceId: msg.deviceId,
+            deviceName: msg.deviceName,
+            deviceKind: msg.deviceKind,
+            track: msg.track,
+            queue: msg.queue,
+            queueIndex: msg.queueIndex,
+            isPlaying: msg.isPlaying,
+            positionSecs: msg.positionSecs,
+            durationSecs: msg.durationSecs,
+            volume: msg.volume,
+            isShuffled: msg.isShuffled,
+            repeatMode: msg.repeatMode,
+            sentAtMs: msg.sentAtMs,
+          },
+        };
+        const next = prev.filter((d) => d.deviceId !== msg.deviceId);
+        return [...next, updated];
+      });
+      if (connectTargetIdRef.current === msg.deviceId) {
+        const elapsed = msg.isPlaying ? Math.max(0, (Date.now() - msg.sentAtMs) / 1000) : 0;
+        setRemoteLivePosSecs(
+          msg.durationSecs > 0
+            ? Math.min(msg.durationSecs, msg.positionSecs + elapsed)
+            : msg.positionSecs + elapsed
+        );
+      }
+    } else if (msg.type === "command") {
+      if (msg.targetDeviceId !== connectDeviceIdRef.current) return;
+      void executeIncomingConnectCommandRef.current(msg.payload);
+    }
+  }, []);
+
+  const handleStartConnect = useCallback(
+    async (inputCode?: string) => {
+      const code = inputCode?.trim()
+        ? normalizeConnectCode(inputCode)
+        : connectCode || generateConnectCode();
+
+      if (connectClientRef.current) {
+        connectClientRef.current.disconnect();
+        connectClientRef.current = null;
+      }
+
+      setConnectCode(code);
+      setConnectActive(true);
+      setConnectStatus("connecting");
+      setConnectStatusError(null);
+      setConnectDevices([]);
+
+      try {
+        localStorage.setItem(CONNECT_CODE_STORAGE_KEY, code);
+        localStorage.setItem(CONNECT_ENABLED_STORAGE_KEY, "1");
+      } catch {
+        // ignore
+      }
+
+      const client = new ConnectClient(code, connectRelayUrl, {
+        onStatusChange: (status, detail) => {
+          setConnectStatus(status);
+          if (detail) setConnectStatusError(detail);
+        },
+        onConnected: () => {
+          client.send({
+            type: "announce",
+            deviceId: connectDeviceIdRef.current,
+            deviceName: connectDeviceNameRef.current,
+            deviceKind: isMobilePlatformRef.current ? "mobile" : "desktop",
+            sentAtMs: Date.now(),
+          });
+          client.send({
+            type: "request_state",
+            senderId: connectDeviceIdRef.current,
+            sentAtMs: Date.now(),
+          });
+          broadcastConnectStateRef.current();
+        },
+        onMessage: handleConnectMessage,
+      });
+
+      connectClientRef.current = client;
+      await client.connect();
+      showToast(t("connect.toastEnabled", { code }));
+    },
+    [connectCode, connectRelayUrl, handleConnectMessage, showToast, t]
+  );
+
+  const handleStopConnect = useCallback(() => {
+    if (connectClientRef.current) {
+      connectClientRef.current.send({
+        type: "offline",
+        deviceId: connectDeviceIdRef.current,
+        sentAtMs: Date.now(),
+      });
+      connectClientRef.current.disconnect();
+      connectClientRef.current = null;
+    }
+    setConnectActive(false);
+    setConnectStatus("idle");
+    setConnectStatusError(null);
+    setConnectDevices([]);
+    setConnectTargetDeviceId(null);
+    try {
+      localStorage.setItem(CONNECT_ENABLED_STORAGE_KEY, "0");
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const handleRegenerateConnectCode = useCallback(() => {
+    const nextCode = generateConnectCode();
+    void handleStartConnect(nextCode);
+  }, [handleStartConnect]);
+
+  const handleSelectConnectTarget = useCallback(
+    (deviceId: string | null) => {
+      setConnectTargetDeviceId(deviceId);
+      if (deviceId === null) {
+        showToast(t("connect.toastReturnedLocal"));
+      } else {
+        const dev = connectDevicesRef.current.find((d) => d.deviceId === deviceId);
+        if (dev?.state) {
+          const elapsed = dev.state.isPlaying
+            ? Math.max(0, (Date.now() - dev.state.sentAtMs) / 1000)
+            : 0;
+          setRemoteLivePosSecs(dev.state.positionSecs + elapsed);
+        }
+        showToast(t("connect.toastControlling", { device: dev?.deviceName ?? "PC" }));
+      }
+    },
+    [showToast, t]
+  );
+
+  const handleConnectHandoffToLocal = useCallback(
+    async (remoteDeviceId: string) => {
+      const dev = connectDevicesRef.current.find((d) => d.deviceId === remoteDeviceId);
+      if (!dev?.state?.track) return;
+      const elapsed = dev.state.isPlaying
+        ? Math.max(0, (Date.now() - dev.state.sentAtMs) / 1000)
+        : 0;
+      const resumePos = Math.max(0, dev.state.positionSecs + elapsed);
+
+      connectClientRef.current?.send({
+        type: "command",
+        targetDeviceId: remoteDeviceId,
+        senderId: connectDeviceIdRef.current,
+        senderName: connectDeviceNameRef.current,
+        payload: { action: "pause" },
+        sentAtMs: Date.now(),
+      });
+
+      setConnectTargetDeviceId(null);
+      const handoffQueue = dev.state.queue.length > 0 ? dev.state.queue : [dev.state.track];
+      const handoffIdx = Math.max(0, Math.min(dev.state.queueIndex, handoffQueue.length - 1));
+      await startTrackAtIndex(handoffQueue, handoffIdx, {
+        forceLocal: true,
+        startPositionSecs: resumePos,
+      });
+      showToast(t("connect.toastHandoffPulled"));
+    },
+    [showToast, startTrackAtIndex, t]
+  );
+
+  const handleConnectHandoffToRemote = useCallback(
+    async (remoteDeviceId: string) => {
+      const dev = connectDevicesRef.current.find((d) => d.deviceId === remoteDeviceId);
+      if (!currentTrack || !connectClientRef.current) return;
+      const compacted = compactJamQueue(queue, queueIndex);
+      connectClientRef.current.send({
+        type: "command",
+        targetDeviceId: remoteDeviceId,
+        senderId: connectDeviceIdRef.current,
+        senderName: connectDeviceNameRef.current,
+        payload: {
+          action: "play_queue",
+          tracks: compacted.queue,
+          index: compacted.queueIndex,
+          startPositionSecs: positionSecs,
+        },
+        sentAtMs: Date.now(),
+      });
+
+      // Pause local playback smoothly
+      if (isPlaying) {
+        if (connection.mode === "connected" && isTauriRuntime()) {
+          if (isMobilePlatformRef.current) {
+            mobileAudio.pause();
+          } else {
+            await api.audioPause().catch(() => {});
+          }
+        }
+        setIsPlaying(false);
+      }
+      setConnectTargetDeviceId(remoteDeviceId);
+      showToast(t("connect.toastHandoffSent", { device: dev?.deviceName ?? "PC" }));
+    },
+    [connection.mode, currentTrack, isPlaying, positionSecs, queue, queueIndex, showToast, t]
+  );
+
+  // Auto-reconnect LiquidSonic Connect on startup if previously enabled
+  const connectAutoStartedRef = useRef(false);
+  useEffect(() => {
+    if (connectAutoStartedRef.current) return;
+    connectAutoStartedRef.current = true;
+    try {
+      const enabled = localStorage.getItem(CONNECT_ENABLED_STORAGE_KEY) === "1";
+      const savedCode = localStorage.getItem(CONNECT_CODE_STORAGE_KEY);
+      if (enabled && savedCode) {
+        void handleStartConnect(savedCode);
+      }
+    } catch {
+      // ignore
+    }
+  }, [handleStartConnect]);
+
+  // Broadcast local playback state to paired Connect devices whenever state changes + heartbeat
+  useEffect(() => {
+    if (!connectActive || connectStatus !== "connected") return;
+    broadcastConnectState();
+  }, [
+    connectActive,
+    connectStatus,
+    currentTrack?.id,
+    isPlaying,
+    volume,
+    isShuffled,
+    repeatMode,
+    queue.length,
+    queueIndex,
+    broadcastConnectState,
+  ]);
+
+  useEffect(() => {
+    if (!connectActive || connectStatus !== "connected") return;
+    const heartbeat = window.setInterval(() => {
+      connectClientRef.current?.send({
+        type: "announce",
+        deviceId: connectDeviceIdRef.current,
+        deviceName: connectDeviceNameRef.current,
+        deviceKind: isMobilePlatformRef.current ? "mobile" : "desktop",
+        sentAtMs: Date.now(),
+      });
+      broadcastConnectStateRef.current();
+      const cutoff = Date.now() - 40_000;
+      setConnectDevices((prev) => prev.filter((d) => d.lastSeenMs >= cutoff));
+    }, 10_000);
+    return () => window.clearInterval(heartbeat);
+  }, [connectActive, connectStatus]);
+
+  // Smoothly tick remote device progress bar while controlling PC
+  const activeRemoteDevice = useMemo(
+    () => connectDevices.find((d) => d.deviceId === connectTargetDeviceId) ?? null,
+    [connectDevices, connectTargetDeviceId]
+  );
+  const activeRemoteState = activeRemoteDevice?.state ?? null;
+
+  useEffect(() => {
+    if (!activeRemoteState) return;
+    const elapsed = activeRemoteState.isPlaying
+      ? Math.max(0, (Date.now() - activeRemoteState.sentAtMs) / 1000)
+      : 0;
+    const initial =
+      activeRemoteState.durationSecs > 0
+        ? Math.min(activeRemoteState.durationSecs, activeRemoteState.positionSecs + elapsed)
+        : activeRemoteState.positionSecs + elapsed;
+    setRemoteLivePosSecs(initial);
+
+    if (!activeRemoteState.isPlaying) return;
+    const tick = window.setInterval(() => {
+      setRemoteLivePosSecs((prev) => {
+        const next = prev + 0.5;
+        return activeRemoteState.durationSecs > 0
+          ? Math.min(activeRemoteState.durationSecs, next)
+          : next;
+      });
+    }, 500);
+    return () => window.clearInterval(tick);
+  }, [activeRemoteState]);
+
+  // Effective player display state (shows live PC playback when controlling PC via Connect!)
+  const displayTrack = activeRemoteState ? activeRemoteState.track : currentTrack;
+  const displayIsPlaying = activeRemoteState ? activeRemoteState.isPlaying : isPlaying;
+  const displayPositionSecs = activeRemoteState ? remoteLivePosSecs : positionSecs;
+  const displayDurationSecs = activeRemoteState ? activeRemoteState.durationSecs : durationSecs;
+  const displayVolume = activeRemoteState ? activeRemoteState.volume : volume;
+  const displayIsShuffled = activeRemoteState ? activeRemoteState.isShuffled : isShuffled;
+  const displayRepeatMode = activeRemoteState ? activeRemoteState.repeatMode : repeatMode;
+  const displayQueue = activeRemoteState ? activeRemoteState.queue : queue;
+  const displayQueueIndex = activeRemoteState ? activeRemoteState.queueIndex : queueIndex;
+  const connectControllingName = activeRemoteDevice ? activeRemoteDevice.deviceName : null;
+
+  const handleToggleShuffle = () => {
+    if (connectTargetIdRef.current && connectClientRef.current) {
+      connectClientRef.current.send({
+        type: "command",
+        targetDeviceId: connectTargetIdRef.current,
+        senderId: connectDeviceIdRef.current,
+        senderName: connectDeviceNameRef.current,
+        payload: { action: "toggle_shuffle" },
+        sentAtMs: Date.now(),
+      });
+      return;
+    }
+    setIsShuffled((s) => !s);
+  };
+
   const cycleRepeat = () => {
+    if (connectTargetIdRef.current && connectClientRef.current) {
+      connectClientRef.current.send({
+        type: "command",
+        targetDeviceId: connectTargetIdRef.current,
+        senderId: connectDeviceIdRef.current,
+        senderName: connectDeviceNameRef.current,
+        payload: { action: "cycle_repeat" },
+        sentAtMs: Date.now(),
+      });
+      return;
+    }
     setRepeatMode((prev) => (prev === "off" ? "all" : prev === "all" ? "one" : "off"));
   };
 
   const toggleDrawer = (drawer: "queue" | "lyrics") => {
     setShowJamDrawer(false);
+    setShowConnectDrawer(false);
     setActiveDrawer((prev) => (prev === drawer ? null : drawer));
   };
 
@@ -2591,6 +3430,9 @@ export default function App() {
         connection={connection}
         discordStatus={discordStatus}
         isRefreshing={isRefreshing}
+        isMobile={isMobilePlatform}
+        connectActive={connectActive}
+        connectControllingName={connectControllingName}
         jamActive={jamRole !== null}
         jamMemberCount={jamMembers.length}
         canGoBack={canGoBack}
@@ -2598,8 +3440,14 @@ export default function App() {
         onGoBack={handleGoBack}
         onGoForward={handleGoForward}
         onRefresh={handleRefreshLibrary}
+        onToggleConnect={() => {
+          setActiveDrawer(null);
+          setShowJamDrawer(false);
+          setShowConnectDrawer((prev) => !prev);
+        }}
         onToggleJam={() => {
           setActiveDrawer(null);
+          setShowConnectDrawer(false);
           setShowJamDrawer((prev) => !prev);
         }}
         onOpenShortcuts={() => setShowShortcutsModal(true)}
@@ -2634,7 +3482,7 @@ export default function App() {
         {/* Right Main Workspace (Content + Floating Player centered inside main area) */}
         <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
           {/* Scrollable Content Viewport */}
-          <main className="relative flex-1 overflow-y-auto px-7 pt-6 pb-28">
+          <main className="relative flex-1 overflow-y-auto px-4 pt-4 pb-40 md:px-7 md:pt-6 md:pb-28">
           {audioError && (
             <div className="mb-4 flex items-center justify-between rounded-xl border border-rose-400/30 bg-rose-500/15 px-4 py-2.5 text-xs text-rose-100 backdrop-blur-md">
               <span>{audioError}</span>
@@ -3105,13 +3953,28 @@ export default function App() {
           )}
 
           {activeNav === "search" && (
-            <div className="flex flex-col gap-7">
-              <div className="flex items-center gap-2.5">
-                <Search className="h-5 w-5 text-white/60" />
-                <h2 className="text-2xl font-bold tracking-tight">
-                  {t("search.resultsFor", { query: searchQuery })}
-                </h2>
+            <div className="flex flex-col gap-6">
+              {/* Mobile Inline Search Box (< md) */}
+              <div className="relative md:hidden">
+                <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-white/50" />
+                <input
+                  ref={mobileSearchInputRef}
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => handleSearchChange(e.target.value)}
+                  placeholder={t("sidebar.searchPlaceholder")}
+                  className="w-full rounded-2xl border border-white/15 bg-white/[0.08] py-2.5 pl-10 pr-4 text-sm text-white placeholder-white/45 outline-none focus:border-white/30"
+                />
               </div>
+
+              {searchQuery.trim() && (
+                <div className="flex items-center gap-2.5">
+                  <Search className="h-5 w-5 text-white/60" />
+                  <h2 className="text-xl md:text-2xl font-bold tracking-tight">
+                    {t("search.resultsFor", { query: searchQuery })}
+                  </h2>
+                </div>
+              )}
 
               {searchResults && searchResults.albums.length > 0 && (
                 renderAlbumGrid(t("common.albums"), searchResults.albums)
@@ -3201,22 +4064,30 @@ export default function App() {
 
           {/* Floating Liquid Glass Bottom Player Capsule (centered in main pane, never overlaps Sidebar) */}
           <FloatingPlayer
-            currentTrack={currentTrack}
-            resolvedCover={resolveCover(currentTrack?.coverArt)}
-            isPlaying={isPlaying}
-            isLoading={isLoadingAudio}
-            positionSecs={positionSecs}
-            durationSecs={durationSecs}
-            volume={volume}
-            isShuffled={isShuffled}
-            repeatMode={repeatMode}
+            currentTrack={displayTrack}
+            resolvedCover={resolveCover(displayTrack?.coverArt)}
+            isPlaying={displayIsPlaying}
+            isLoading={activeRemoteState ? false : isLoadingAudio}
+            positionSecs={displayPositionSecs}
+            durationSecs={displayDurationSecs}
+            volume={displayVolume}
+            isShuffled={displayIsShuffled}
+            repeatMode={displayRepeatMode}
             activeDrawer={activeDrawer}
+            connectActive={connectActive}
+            connectControllingName={connectControllingName}
+            onToggleConnect={() => {
+              setActiveDrawer(null);
+              setShowJamDrawer(false);
+              setShowConnectDrawer((prev) => !prev);
+            }}
+            onReturnLocalConnect={() => handleSelectConnectTarget(null)}
             onTogglePlay={handleTogglePlay}
-            onNext={handleNext}
-            onPrevious={handlePrevious}
-            onSeek={handleSeek}
-            onVolumeChange={handleVolumeChange}
-            onToggleShuffle={() => setIsShuffled((s) => !s)}
+            onNext={() => handleNext()}
+            onPrevious={() => handlePrevious()}
+            onSeek={(secs) => handleSeek(secs)}
+            onVolumeChange={(v) => handleVolumeChange(v)}
+            onToggleShuffle={handleToggleShuffle}
             onCycleRepeat={cycleRepeat}
             onToggleDrawer={toggleDrawer}
             onOpenFullscreen={() => {
@@ -3227,47 +4098,118 @@ export default function App() {
         </div>
       </div>
 
+      {/* Mobile Bottom Navigation Bar (< md) */}
+      <MobileNavBar
+        activeNav={activeNav}
+        playlists={playlists}
+        connectActive={connectActive}
+        connectControlling={Boolean(connectControllingName)}
+        onSelectNav={(nav) => navigateToSection(nav)}
+        onSelectPlaylist={(id) => handleSelectPlaylist(id)}
+        onCreatePlaylist={() => openCreatePlaylistModal(null)}
+        onOpenConnect={() => {
+          setActiveDrawer(null);
+          setShowJamDrawer(false);
+          setShowConnectDrawer(true);
+        }}
+        onOpenSettings={() => handleOpenSettings("server")}
+        onFocusSearch={() => {
+          window.setTimeout(() => mobileSearchInputRef.current?.focus(), 60);
+        }}
+      />
+
       {/* Apple Music-Style Fullscreen Now Playing + Synced Lyrics */}
       <FullscreenPlayer
         isOpen={isFullscreenPlayer}
-        currentTrack={currentTrack}
-        resolvedCover={resolveCover(currentTrack?.coverArt)}
-        isPlaying={isPlaying}
-        isLoading={isLoadingAudio}
-        positionSecs={positionSecs}
-        durationSecs={durationSecs}
-        volume={volume}
-        isShuffled={isShuffled}
-        repeatMode={repeatMode}
+        isMobile={isMobilePlatform}
+        currentTrack={displayTrack}
+        resolvedCover={resolveCover(displayTrack?.coverArt)}
+        isPlaying={displayIsPlaying}
+        isLoading={activeRemoteState ? false : isLoadingAudio}
+        positionSecs={displayPositionSecs}
+        durationSecs={displayDurationSecs}
+        volume={displayVolume}
+        isShuffled={displayIsShuffled}
+        repeatMode={displayRepeatMode}
         structuredLyrics={structuredLyrics}
         loadingLyrics={loadingLyrics}
         onClose={() => setIsFullscreenPlayer(false)}
         onTogglePlay={handleTogglePlay}
-        onNext={handleNext}
-        onPrevious={handlePrevious}
-        onSeek={handleSeek}
-        onVolumeChange={handleVolumeChange}
-        onToggleShuffle={() => setIsShuffled((s) => !s)}
+        onNext={() => handleNext()}
+        onPrevious={() => handlePrevious()}
+        onSeek={(secs) => handleSeek(secs)}
+        onVolumeChange={(v) => handleVolumeChange(v)}
+        onToggleShuffle={handleToggleShuffle}
         onCycleRepeat={cycleRepeat}
       />
 
       {/* Queue / Lyrics Side Drawer */}
       <QueueLyricsDrawer
         mode={activeDrawer}
-        currentTrack={currentTrack}
-        queue={queue}
-        queueIndex={queueIndex}
+        currentTrack={displayTrack}
+        queue={displayQueue}
+        queueIndex={displayQueueIndex}
         lyrics={lyrics}
         loadingLyrics={loadingLyrics}
         coverMap={coverMap}
         onClose={() => setActiveDrawer(null)}
-        onPlayFromQueue={(idx) => startTrackAtIndex(queue, idx)}
+        onPlayFromQueue={(idx) => {
+          if (connectTargetIdRef.current && connectClientRef.current) {
+            connectClientRef.current.send({
+              type: "command",
+              targetDeviceId: connectTargetIdRef.current,
+              senderId: connectDeviceIdRef.current,
+              senderName: connectDeviceNameRef.current,
+              payload: { action: "play_index", index: idx },
+              sentAtMs: Date.now(),
+            });
+            return;
+          }
+          void startTrackAtIndex(queue, idx);
+        }}
         onRemoveFromQueue={(idx) => {
           setQueue((prev) => prev.filter((_, i) => i !== idx));
           if (idx < queueIndex) {
             setQueueIndex((i) => Math.max(0, i - 1));
           }
         }}
+      />
+
+      {/* LiquidSonic Connect (PC <-> Mobile Remote Control) Drawer */}
+      <ConnectDrawer
+        isOpen={showConnectDrawer}
+        onClose={() => setShowConnectDrawer(false)}
+        isActive={connectActive}
+        status={connectStatus}
+        statusError={connectStatusError}
+        connectCode={connectCode}
+        deviceName={connectDeviceName}
+        selfDeviceKind={selfConnectDeviceKind}
+        remoteDevices={connectDevices}
+        activeTargetDeviceId={connectTargetDeviceId}
+        relayUrl={connectRelayUrl}
+        onChangeRelayUrl={(url) => {
+          setConnectRelayUrl(url);
+          try {
+            localStorage.setItem(CONNECT_RELAY_STORAGE_KEY, url);
+          } catch {
+            // ignore
+          }
+        }}
+        onChangeDeviceName={(name) => {
+          setConnectDeviceName(name);
+          try {
+            localStorage.setItem(CONNECT_NAME_STORAGE_KEY, name);
+          } catch {
+            // ignore
+          }
+        }}
+        onStartConnect={(code) => void handleStartConnect(code)}
+        onStopConnect={handleStopConnect}
+        onRegenerateCode={handleRegenerateConnectCode}
+        onSelectTargetDevice={handleSelectConnectTarget}
+        onHandoffToLocal={(devId) => void handleConnectHandoffToLocal(devId)}
+        onHandoffToRemote={(devId) => void handleConnectHandoffToRemote(devId)}
       />
 
       {/* LiquidSonic Jam (Listen Together) Drawer */}

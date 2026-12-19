@@ -1,0 +1,121 @@
+name: Mobile Build (Android APK & iOS IPA)
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  android:
+    name: Build Android APK (ARM64)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK 27
+        run: |
+          yes | sdkmanager --install "ndk;27.2.12479018" "platforms;android-35" "build-tools;35.0.0"
+          echo "NDK_HOME=${ANDROID_HOME}/ndk/27.2.12479018" >> $GITHUB_ENV
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Initialize Tauri Android project (if not present)
+        run: |
+          if [ ! -d "src-tauri/gen/android" ]; then
+            npx tauri android init --ci
+          fi
+          sed -i 's/manifestPlaceholders\["usesCleartextTraffic"\] = "false"/manifestPlaceholders["usesCleartextTraffic"] = "true"/g' src-tauri/gen/android/app/build.gradle.kts
+
+      - name: Build Android APK (aarch64)
+        run: npx tauri android build --apk --target aarch64
+
+      - name: Sign APK for direct sideload installation
+        run: |
+          UNSIGNED_APK=$(find src-tauri/gen/android/app/build/outputs/apk -name "*.apk" | head -n 1)
+          keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=LiquidSonic,O=LiquidSonic,C=US"
+          "${ANDROID_HOME}/build-tools/35.0.0/apksigner" sign --ks debug.keystore --ks-pass pass:android --ks-key-alias androiddebugkey --key-pass pass:android --out LiquidSonic-Android-arm64.apk "${UNSIGNED_APK}"
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LiquidSonic-Android-APK
+          path: LiquidSonic-Android-arm64.apk
+          if-no-files-found: error
+
+  ios:
+    name: Build iOS App & Unsigned IPA
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Initialize Tauri iOS project
+        run: npx tauri ios init --ci
+
+      - name: Build frontend & Rust iOS library (unsigned)
+        run: |
+          npm run build
+          cd src-tauri/gen/apple
+          xcodebuild \
+            -scheme liquidsonic_iOS \
+            -configuration release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            BUILD_DIR="${GITHUB_WORKSPACE}/ios-build" \
+            build
+
+      - name: Package unsigned IPA (for AltStore / SideStore / Sideloadly)
+        run: |
+          mkdir -p ios-ipa/Payload
+          APP_PATH=$(find "${GITHUB_WORKSPACE}/ios-build" -name "*.app" -maxdepth 3 | head -n 1)
+          echo "Found app bundle: ${APP_PATH}"
+          cp -R "${APP_PATH}" ios-ipa/Payload/
+          cd ios-ipa
+          zip -r "${GITHUB_WORKSPACE}/LiquidSonic-iOS-unsigned.ipa" Payload
+
+      - name: Upload iOS IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LiquidSonic-iOS-Unsigned-IPA
+          path: LiquidSonic-iOS-unsigned.ipa
+          if-no-files-found: error

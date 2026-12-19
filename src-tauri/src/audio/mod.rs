@@ -1,3 +1,4 @@
+#[cfg(desktop)]
 pub mod rodio_backend;
 
 use serde::{Deserialize, Serialize};
@@ -59,4 +60,55 @@ pub trait AudioBackend: Send + Sync {
     fn seek(&self, position_secs: f64) -> Result<(), AudioError>;
     fn set_volume(&self, volume: f32) -> Result<(), AudioError>;
     fn status(&self) -> PlaybackStatus;
+}
+
+/// Lightweight no-op backend used on mobile targets where native HTML5 Audio + MediaSession handles playback.
+#[cfg(not(desktop))]
+pub struct NoopAudioBackend;
+
+#[cfg(not(desktop))]
+impl NoopAudioBackend {
+    pub fn new() -> Self {
+        Self
+    }
+}
+
+#[cfg(not(desktop))]
+impl AudioBackend for NoopAudioBackend {
+    fn play_stream(
+        &self,
+        _url: String,
+        _track_id: String,
+        _duration_hint: Option<f64>,
+    ) -> Result<(), AudioError> {
+        Ok(())
+    }
+
+    fn preload_stream(&self, _url: String, _track_id: String) -> Result<(), AudioError> {
+        Ok(())
+    }
+
+    fn pause(&self) -> Result<(), AudioError> {
+        Ok(())
+    }
+
+    fn resume(&self) -> Result<(), AudioError> {
+        Ok(())
+    }
+
+    fn stop(&self) -> Result<(), AudioError> {
+        Ok(())
+    }
+
+    fn seek(&self, _position_secs: f64) -> Result<(), AudioError> {
+        Ok(())
+    }
+
+    fn set_volume(&self, _volume: f32) -> Result<(), AudioError> {
+        Ok(())
+    }
+
+    fn status(&self) -> PlaybackStatus {
+        PlaybackStatus::default()
+    }
 }

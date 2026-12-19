@@ -1,16 +1,22 @@
+#[cfg(desktop)]
 use std::collections::HashMap;
+#[cfg(desktop)]
 use std::sync::{
     mpsc::{self, Sender},
     Arc, Mutex,
 };
+#[cfg(desktop)]
 use std::thread;
+#[cfg(desktop)]
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+#[cfg(desktop)]
 use discord_rich_presence::{
     activity::{Activity, ActivityType, Assets, StatusDisplayType, Timestamps},
     DiscordIpc, DiscordIpcClient,
 };
 use serde::{Deserialize, Serialize};
+#[cfg(desktop)]
 use serde_json::Value;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -33,6 +39,10 @@ pub struct DiscordRpcStatus {
     pub has_client_id: bool,
     pub error: Option<String>,
 }
+
+#[cfg(desktop)]
+mod desktop_rpc {
+    use super::*;
 
 enum DiscordCommand {
     Configure {
@@ -457,4 +467,33 @@ async fn lookup_public_artwork(http: &reqwest::Client, term: &str) -> Option<Str
         .as_str()?;
 
     Some(raw_url.replace("100x100bb", "512x512bb"))
+}
+}
+
+#[cfg(desktop)]
+pub use desktop_rpc::DiscordRpcManager;
+
+#[cfg(not(desktop))]
+pub struct DiscordRpcManager;
+
+#[cfg(not(desktop))]
+impl DiscordRpcManager {
+    pub fn new() -> Self {
+        Self
+    }
+
+    pub fn configure(&self, _enabled: bool, _client_id: String) {}
+
+    pub fn status(&self) -> DiscordRpcStatus {
+        DiscordRpcStatus {
+            enabled: false,
+            connected: false,
+            has_client_id: false,
+            error: None,
+        }
+    }
+
+    pub fn clear(&self) {}
+
+    pub fn update_presence(&self, _payload: PresencePayload) {}
 }

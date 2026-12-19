@@ -7,19 +7,26 @@ mod subsonic;
 
 use std::sync::Arc;
 
+use tauri::Manager;
+#[cfg(desktop)]
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    Emitter, Manager, WindowEvent,
+    Emitter, WindowEvent,
 };
+#[cfg(desktop)]
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Shortcut, ShortcutState};
 
+#[cfg(not(desktop))]
+use crate::audio::NoopAudioBackend;
+#[cfg(desktop)]
 use crate::audio::rodio_backend::RodioSymphoniaBackend;
 use crate::commands::AppState;
 use crate::discord::DiscordRpcManager;
 use crate::media_controls::OsMediaManager;
 use crate::subsonic::SubsonicClient;
 
+#[cfg(desktop)]
 fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     let toggle_i = MenuItem::with_id(app, "toggle_window", "Show / Hide LiquidSonic", true, None::<&str>)?;
     let play_i = MenuItem::with_id(app, "play_pause", "Play / Pause", true, None::<&str>)?;
@@ -87,6 +94,7 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 
+#[cfg(desktop)]
 fn setup_media_shortcuts(app: &tauri::App) {
     let play_pause = Shortcut::new(None, Code::MediaPlayPause);
     let next_track = Shortcut::new(None, Code::MediaTrackNext);
@@ -112,41 +120,61 @@ fn setup_media_shortcuts(app: &tauri::App) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
-        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
-        .setup(|app| {
-            #[cfg(target_os = "windows")]
-            let hwnd = app
-                .get_webview_window("main")
-                .and_then(|w| w.hwnd().ok())
-                .map(|h| h.0 as *mut std::ffi::c_void);
-            #[cfg(not(target_os = "windows"))]
-            let hwnd: Option<*mut std::ffi::c_void> = None;
+    let builder = tauri::Builder::default();
 
-            let audio_backend = Arc::new(RodioSymphoniaBackend::new(app.handle().clone()));
-            let state = AppState {
-                subsonic: SubsonicClient::new(),
-                audio: audio_backend,
-                discord: DiscordRpcManager::new(),
-                os_media: OsMediaManager::new(app.handle().clone(), hwnd),
-            };
-            app.manage(state);
+    #[cfg(desktop)]
+    let builder = builder.plugin(tauri_plugin_global_shortcut::Builder::new().build());
 
+    let builder = builder.setup(|app| {
+        #[cfg(not(desktop))]
+        if let Ok(dir) = app.path().app_data_dir() {
+            auth::init_mobile_store_dir(dir);
+        }
+
+        #[cfg(target_os = "windows")]
+        let hwnd = app
+            .get_webview_window("main")
+            .and_then(|w| w.hwnd().ok())
+            .map(|h| h.0 as *mut std::ffi::c_void);
+        #[cfg(not(target_os = "windows"))]
+        let hwnd: Option<*mut std::ffi::c_void> = None;
+
+        #[cfg(desktop)]
+        let audio_backend: Arc<dyn crate::audio::AudioBackend> =
+            Arc::new(RodioSymphoniaBackend::new(app.handle().clone()));
+        #[cfg(not(desktop))]
+        let audio_backend: Arc<dyn crate::audio::AudioBackend> = Arc::new(NoopAudioBackend::new());
+
+        let state = AppState {
+            subsonic: SubsonicClient::new(),
+            audio: audio_backend,
+            discord: DiscordRpcManager::new(),
+            os_media: OsMediaManager::new(app.handle().clone(), hwnd),
+        };
+        app.manage(state);
+
+        #[cfg(desktop)]
+        {
             if let Err(err) = setup_tray(app) {
                 eprintln!("Sistem tepsisi başlatılamadı: {}", err);
             }
             setup_media_shortcuts(app);
+        }
 
-            Ok(())
-        })
-        .on_window_event(|window, event| {
-            if window.label() == "main" {
-                if let WindowEvent::CloseRequested { api, .. } = event {
-                    api.prevent_close();
-                    let _ = window.hide();
-                }
+        Ok(())
+    });
+
+    #[cfg(desktop)]
+    let builder = builder.on_window_event(|window, event| {
+        if window.label() == "main" {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.hide();
             }
-        })
+        }
+    });
+
+    builder
         .invoke_handler(tauri::generate_handler![
             commands::connect_server,
             commands::restore_session,
@@ -170,6 +198,8 @@ pub fn run() {
             commands::subsonic_get_structured_lyrics,
             commands::subsonic_clear_cache,
             commands::subsonic_scrobble,
+            commands::subsonic_get_stream_url,
+            commands::get_platform_info,
             commands::audio_play_track,
             commands::audio_preload_track,
             commands::audio_pause,
@@ -186,5 +216,5 @@ pub fn run() {
             commands::media_clear_controls,
         ])
         .run(tauri::generate_context!())
-        .expect("LiquidSonic çalıştırılırken hata oluştu");
+        .expect("LiquidSonic başlatılırken hata oluştu");
 }

@@ -4,6 +4,7 @@ import {
   Loader2,
   Maximize2,
   MessageSquareQuote,
+  MonitorSmartphone,
   MoreHorizontal,
   Music2,
   Pause,
@@ -31,6 +32,10 @@ interface FloatingPlayerProps {
   isShuffled: boolean;
   repeatMode: RepeatMode;
   activeDrawer: "queue" | "lyrics" | null;
+  connectActive?: boolean;
+  connectControllingName?: string | null;
+  onToggleConnect?: () => void;
+  onReturnLocalConnect?: () => void;
   onTogglePlay: () => void;
   onNext: () => void;
   onPrevious: () => void;
@@ -53,6 +58,10 @@ export function FloatingPlayer({
   isShuffled,
   repeatMode,
   activeDrawer,
+  connectActive = false,
+  connectControllingName = null,
+  onToggleConnect,
+  onReturnLocalConnect,
   onTogglePlay,
   onNext,
   onPrevious,
@@ -92,8 +101,100 @@ export function FloatingPlayer({
   };
 
   return (
-    <div className="pointer-events-none absolute inset-x-0 bottom-4 z-30 flex justify-center px-6">
-      <div className="glass-liquid-pill pointer-events-auto relative grid w-full max-w-[860px] grid-cols-[1fr_minmax(320px,1.7fr)_1fr] items-center gap-4 rounded-full px-5 py-2.5">
+    <div className="pointer-events-none absolute inset-x-0 bottom-[76px] md:bottom-4 z-30 flex flex-col items-center gap-1.5 px-3 md:px-6">
+      {/* Active Remote Control Banner (Spotify Connect style) */}
+      {connectControllingName && (
+        <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-emerald-400/40 bg-emerald-950/80 px-3 py-1 text-[11px] font-medium text-emerald-100 shadow-lg backdrop-blur-xl">
+          <MonitorSmartphone className="h-3.5 w-3.5 text-emerald-300" />
+          <span>{t("connect.controllingBanner", { device: connectControllingName })}</span>
+          {onReturnLocalConnect && (
+            <button
+              onClick={onReturnLocalConnect}
+              className="ml-1 rounded-full bg-emerald-400/20 px-2 py-0.5 text-[10px] font-semibold text-emerald-200 hover:bg-emerald-400/30 transition"
+            >
+              {t("connect.returnLocal")}
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Mobile Compact Mini-Player (< md) */}
+      <div className="glass-liquid-pill pointer-events-auto relative flex md:hidden w-full items-center gap-2.5 overflow-hidden rounded-2xl px-3 py-2">
+        {/* Hairline bottom progress indicator */}
+        <div className="pointer-events-none absolute inset-x-3 bottom-0 h-[2.5px] overflow-hidden rounded-full bg-white/15">
+          <div
+            className="h-full bg-white/90 transition-[width] duration-200"
+            style={{ width: `${progressPercent}%` }}
+          />
+        </div>
+
+        <button
+          type="button"
+          onClick={onOpenFullscreen}
+          className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+        >
+          <div className="h-10 w-10 shrink-0 overflow-hidden rounded-xl border border-white/20 bg-white/10">
+            {resolvedCover ? (
+              <img
+                src={resolvedCover}
+                alt={currentTrack?.title ?? t("player.coverAlt")}
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <div className="flex h-full w-full items-center justify-center">
+                <Music2 className="h-4 w-4 text-white/50" />
+              </div>
+            )}
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-[13px] font-semibold text-white">
+              {currentTrack ? currentTrack.title : t("player.selectTrack")}
+            </div>
+            <div className="truncate text-[11px] text-white/60">
+              {currentTrack ? currentTrack.artist : "LiquidSonic"}
+            </div>
+          </div>
+        </button>
+
+        {onToggleConnect && (
+          <button
+            onClick={onToggleConnect}
+            title={t("connect.pillTooltip")}
+            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition ${
+              connectControllingName || connectActive
+                ? "text-emerald-300 bg-emerald-500/15"
+                : "text-white/70 hover:bg-white/10"
+            }`}
+          >
+            <MonitorSmartphone className="h-4 w-4" />
+          </button>
+        )}
+
+        <button
+          onClick={onTogglePlay}
+          title={isPlaying ? t("player.pause") : t("player.play")}
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/15 text-white active:scale-90 transition"
+        >
+          {isLoading ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : isPlaying ? (
+            <Pause className="h-4.5 w-4.5 fill-current" />
+          ) : (
+            <Play className="h-4.5 w-4.5 fill-current translate-x-[1px]" />
+          )}
+        </button>
+
+        <button
+          onClick={onNext}
+          title={t("player.next")}
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white/80 active:scale-90 transition"
+        >
+          <SkipForward className="h-4 w-4 fill-current" />
+        </button>
+      </div>
+
+      {/* Desktop Liquid Glass Stadium Pill (>= md) */}
+      <div className="glass-liquid-pill pointer-events-auto relative hidden md:grid w-full max-w-[880px] grid-cols-[1fr_minmax(300px,1.65fr)_1fr] items-center gap-4 rounded-full px-5 py-2.5">
         {/* Left: Playback Controls */}
         <div className="flex shrink-0 items-center justify-start gap-1">
           <button
@@ -273,6 +374,22 @@ export function FloatingPlayer({
               </div>
             )}
           </div>
+
+          {onToggleConnect && (
+            <button
+              onClick={onToggleConnect}
+              title={t("connect.pillTooltip")}
+              className={`flex h-8 w-8 items-center justify-center rounded-full transition ${
+                connectControllingName
+                  ? "bg-emerald-500/25 text-emerald-200 shadow-[inset_0_1px_0_rgba(255,255,255,0.3)]"
+                  : connectActive
+                    ? "text-emerald-300 hover:bg-white/15"
+                    : "text-white/75 hover:bg-white/15 hover:text-white"
+              }`}
+            >
+              <MonitorSmartphone className="h-4 w-4" />
+            </button>
+          )}
 
           <button
             onClick={() => onToggleDrawer("lyrics")}

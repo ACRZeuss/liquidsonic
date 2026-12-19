@@ -75,7 +75,7 @@ export function Sidebar({
     connection.mode === "demo" ? t("common.demoListener") : connection.username;
 
   return (
-    <aside className="glass-panel relative z-20 flex w-64 shrink-0 flex-col justify-between px-3.5 py-4">
+    <aside className="glass-panel relative z-20 hidden md:flex w-64 shrink-0 flex-col justify-between px-3.5 py-4">
       <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto pr-1">
         {/* Brand Logo */}
         <div className="flex items-center gap-2.5 px-1.5">

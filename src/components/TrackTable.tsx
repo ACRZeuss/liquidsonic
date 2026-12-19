@@ -92,9 +92,9 @@ export function TrackTable({
 
   return (
     <div className="relative flex flex-col gap-1">
-      {/* Header Row */}
+      {/* Header Row (Desktop >= md) */}
       <div
-        className={`grid items-center gap-4 px-4 pb-2 text-[11px] font-semibold uppercase tracking-wider text-white/45 border-b border-white/[0.08] ${
+        className={`hidden md:grid items-center gap-4 px-4 pb-2 text-[11px] font-semibold uppercase tracking-wider text-white/45 border-b border-white/[0.08] ${
           showAddedDate
             ? "grid-cols-[minmax(0,2fr)_minmax(0,1.1fr)_minmax(0,1.1fr)_96px_84px]"
             : "grid-cols-[minmax(0,2.2fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_84px]"
@@ -141,10 +141,10 @@ export function TrackTable({
                 setShowPlaylistSubmenu(false);
                 setContextMenu({ x, y, track, index: idx });
               }}
-              className={`group grid cursor-pointer items-center gap-4 rounded-xl px-4 py-2.5 transition ${
+              className={`group grid cursor-pointer items-center gap-3 md:gap-4 rounded-xl px-2.5 md:px-4 py-2.5 transition grid-cols-[minmax(0,1fr)_auto] ${
                 showAddedDate
-                  ? "grid-cols-[minmax(0,2fr)_minmax(0,1.1fr)_minmax(0,1.1fr)_96px_84px]"
-                  : "grid-cols-[minmax(0,2.2fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_84px]"
+                  ? "md:grid-cols-[minmax(0,2fr)_minmax(0,1.1fr)_minmax(0,1.1fr)_96px_84px]"
+                  : "md:grid-cols-[minmax(0,2.2fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_84px]"
               } ${
                 isCurrent
                   ? "glass-active-row text-white"
@@ -202,22 +202,26 @@ export function TrackTable({
                       </span>
                     )}
                   </div>
+                  <div className="md:hidden truncate text-[11.5px] text-white/55">
+                    {track.artist}
+                    {track.album ? ` · ${track.album}` : ""}
+                  </div>
                 </div>
               </div>
 
-              {/* Artist */}
-              <div className="truncate text-[13px] text-white/65 group-hover:text-white/85">
+              {/* Artist (Desktop) */}
+              <div className="hidden md:block truncate text-[13px] text-white/65 group-hover:text-white/85">
                 {track.artist}
               </div>
 
-              {/* Album */}
-              <div className="truncate text-[13px] text-white/55 group-hover:text-white/80">
+              {/* Album (Desktop) */}
+              <div className="hidden md:block truncate text-[13px] text-white/55 group-hover:text-white/80">
                 {track.album}
               </div>
 
-              {/* Added Date */}
+              {/* Added Date (Desktop) */}
               {showAddedDate && (
-                <div className="truncate text-right text-[11.5px] text-white/50">
+                <div className="hidden md:block truncate text-right text-[11.5px] text-white/50">
                   {addedLabel ?? "—"}
                 </div>
               )}

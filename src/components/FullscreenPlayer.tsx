@@ -39,6 +39,7 @@ interface FullscreenPlayerProps {
   repeatMode: RepeatMode;
   structuredLyrics: StructuredLyrics | null;
   loadingLyrics: boolean;
+  isMobile?: boolean;
   onClose: () => void;
   onTogglePlay: () => void;
   onNext: () => void;
@@ -62,6 +63,7 @@ export function FullscreenPlayer({
   repeatMode,
   structuredLyrics,
   loadingLyrics,
+  isMobile = false,
   onClose,
   onTogglePlay,
   onNext,
@@ -74,6 +76,7 @@ export function FullscreenPlayer({
   const { t } = useI18n();
   const [osFullscreen, setOsFullscreen] = useState(false);
   const [showLyricsPane, setShowLyricsPane] = useState(true);
+  const [mobileView, setMobileView] = useState<"player" | "lyrics">("player");
   const [prevVolume, setPrevVolume] = useState(0.85);
   const artworkRef = useRef<HTMLDivElement | null>(null);
   const lyricsContainerRef = useRef<HTMLDivElement | null>(null);
@@ -237,7 +240,8 @@ export function FullscreenPlayer({
       {/* Minimal Floating Top Bar */}
       <div
         data-tauri-drag-region
-        className="relative z-20 flex h-12 shrink-0 items-center justify-between px-3 pt-1.5"
+        style={isMobile ? { paddingTop: "calc(env(safe-area-inset-top, 0px) + 6px)" } : undefined}
+        className="relative z-20 flex min-h-12 shrink-0 items-center justify-between px-3 pt-1.5"
       >
         <button
           onClick={handleClose}
@@ -247,11 +251,31 @@ export function FullscreenPlayer({
           <ChevronDown className="h-4 w-4" />
         </button>
 
+        {/* Mobile View Switcher (Player / Lyrics) */}
+        <div className="flex md:hidden items-center gap-1 rounded-full border border-white/15 bg-black/30 p-1 backdrop-blur-xl">
+          <button
+            onClick={() => setMobileView("player")}
+            className={`rounded-full px-3 py-1 text-[11px] font-semibold transition ${
+              mobileView === "player" ? "bg-white/20 text-white" : "text-white/60"
+            }`}
+          >
+            {t("mobile.coverTab")}
+          </button>
+          <button
+            onClick={() => setMobileView("lyrics")}
+            className={`rounded-full px-3 py-1 text-[11px] font-semibold transition ${
+              mobileView === "lyrics" ? "bg-white/20 text-white" : "text-white/60"
+            }`}
+          >
+            {t("mobile.lyricsTab")}
+          </button>
+        </div>
+
         <div className="flex items-center gap-0.5 rounded-xl border border-white/10 bg-black/25 p-1 backdrop-blur-xl">
           <button
             onClick={() => setShowLyricsPane((v) => !v)}
             title={showLyricsPane ? t("player.hideLyrics") : t("player.showLyrics")}
-            className={`flex h-7 w-7 items-center justify-center rounded-lg transition ${
+            className={`hidden md:flex h-7 w-7 items-center justify-center rounded-lg transition ${
               showLyricsPane
                 ? "bg-white/15 text-white"
                 : "text-white/60 hover:bg-white/10 hover:text-white"
@@ -260,54 +284,60 @@ export function FullscreenPlayer({
             <MessageSquareQuote className="h-3.5 w-3.5" />
           </button>
 
-          <button
-            onClick={handleToggleOsFullscreen}
-            title={osFullscreen ? t("player.exitOsFullscreen") : t("player.enterOsFullscreen")}
-            className="flex h-7 w-7 items-center justify-center rounded-lg text-white/65 hover:bg-white/15 hover:text-white transition"
-          >
-            {osFullscreen ? (
-              <Minimize2 className="h-3.5 w-3.5" />
-            ) : (
-              <Maximize2 className="h-3.5 w-3.5" />
-            )}
-          </button>
+          {!isMobile && (
+            <>
+              <button
+                onClick={handleToggleOsFullscreen}
+                title={osFullscreen ? t("player.exitOsFullscreen") : t("player.enterOsFullscreen")}
+                className="hidden md:flex h-7 w-7 items-center justify-center rounded-lg text-white/65 hover:bg-white/15 hover:text-white transition"
+              >
+                {osFullscreen ? (
+                  <Minimize2 className="h-3.5 w-3.5" />
+                ) : (
+                  <Maximize2 className="h-3.5 w-3.5" />
+                )}
+              </button>
 
-          <div className="mx-0.5 h-3.5 w-px bg-white/15" />
+              <div className="hidden md:block mx-0.5 h-3.5 w-px bg-white/15" />
 
-          <button
-            onClick={handleMinimize}
-            aria-label={t("common.minimize")}
-            className="flex h-7 w-7 items-center justify-center rounded-lg text-white/65 hover:bg-white/15 hover:text-white transition"
-          >
-            <Minus className="h-3.5 w-3.5" />
-          </button>
-          <button
-            onClick={handleToggleMaximize}
-            aria-label={t("common.maximize")}
-            className="flex h-7 w-7 items-center justify-center rounded-lg text-white/65 hover:bg-white/15 hover:text-white transition"
-          >
-            <Square className="h-3 w-3" />
-          </button>
-          <button
-            onClick={handleWindowClose}
-            aria-label={t("common.close")}
-            className="flex h-7 w-7 items-center justify-center rounded-lg text-white/65 hover:bg-rose-500/80 hover:text-white transition"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
+              <button
+                onClick={handleMinimize}
+                aria-label={t("common.minimize")}
+                className="hidden md:flex h-7 w-7 items-center justify-center rounded-lg text-white/65 hover:bg-white/15 hover:text-white transition"
+              >
+                <Minus className="h-3.5 w-3.5" />
+              </button>
+              <button
+                onClick={handleToggleMaximize}
+                aria-label={t("common.maximize")}
+                className="hidden md:flex h-7 w-7 items-center justify-center rounded-lg text-white/65 hover:bg-white/15 hover:text-white transition"
+              >
+                <Square className="h-3 w-3" />
+              </button>
+              <button
+                onClick={handleWindowClose}
+                aria-label={t("common.close")}
+                className="hidden md:flex h-7 w-7 items-center justify-center rounded-lg text-white/65 hover:bg-rose-500/80 hover:text-white transition"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </>
+          )}
         </div>
       </div>
 
       {/* Main Centered Split Stage */}
-      <div className="relative z-10 flex min-h-0 flex-1 items-center justify-center px-8 pb-8 md:px-14 lg:px-20">
+      <div className="relative z-10 flex min-h-0 flex-1 items-center justify-center px-5 pb-6 md:px-14 md:pb-8 lg:px-20">
         <div
           className={`flex h-full w-full max-w-[1340px] items-center ${
-            showLyricsPane ? "gap-10 lg:gap-16" : "justify-center"
+            showLyricsPane ? "md:gap-10 lg:gap-16" : "justify-center"
           }`}
         >
           {/* Left Column: Large Artwork + Track Info + Clean Controls */}
           <div
-            className={`flex flex-col items-center justify-center transition-all duration-500 ${
+            className={`${
+              mobileView === "player" ? "flex" : "hidden md:flex"
+            } flex-col items-center justify-center transition-all duration-500 ${
               showLyricsPane ? "w-full md:w-[42%] lg:w-[40%] shrink-0" : "w-full max-w-md"
             }`}
           >
@@ -494,8 +524,12 @@ export function FullscreenPlayer({
           </div>
 
           {/* Right Column: Apple Music / Spotify-Style Synced Lyrics Stage */}
-          {showLyricsPane && (
-            <div className="hidden md:flex h-full min-h-0 flex-1 flex-col justify-center">
+          {(showLyricsPane || mobileView === "lyrics") && (
+            <div
+              className={`${
+                mobileView === "lyrics" ? "flex w-full" : "hidden"
+              } ${showLyricsPane ? "md:flex" : "md:hidden"} h-full min-h-0 flex-1 flex-col justify-center`}
+            >
               {loadingLyrics ? (
                 <div className="flex items-center gap-3 text-white/45">
                   <Loader2 className="h-5 w-5 animate-spin" />

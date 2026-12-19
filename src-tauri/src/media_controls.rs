@@ -1,13 +1,19 @@
 use std::ffi::c_void;
+#[cfg(desktop)]
 use std::sync::Mutex;
+#[cfg(desktop)]
 use std::time::Duration;
 
+#[cfg(desktop)]
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use serde::{Deserialize, Serialize};
+#[cfg(desktop)]
 use souvlaki::{
     MediaControlEvent, MediaControls, MediaMetadata, MediaPlayback, MediaPosition, PlatformConfig,
 };
-use tauri::{AppHandle, Emitter};
+use tauri::AppHandle;
+#[cfg(desktop)]
+use tauri::Emitter;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -20,6 +26,10 @@ pub struct OsMediaPayload {
     pub duration_secs: f64,
     pub is_playing: bool,
 }
+
+#[cfg(desktop)]
+mod desktop_media {
+    use super::*;
 
 pub struct OsMediaManager {
     controls: Mutex<Option<MediaControls>>,
@@ -185,4 +195,22 @@ fn simple_hash(s: &str) -> u64 {
     }
     h ^= bytes.len() as u64;
     h
+}
+}
+
+#[cfg(desktop)]
+pub use desktop_media::OsMediaManager;
+
+#[cfg(not(desktop))]
+pub struct OsMediaManager;
+
+#[cfg(not(desktop))]
+impl OsMediaManager {
+    pub fn new(_app_handle: AppHandle, _hwnd: Option<*mut c_void>) -> Self {
+        Self
+    }
+
+    pub fn update(&self, _payload: &OsMediaPayload) {}
+
+    pub fn clear(&self) {}
 }

@@ -148,6 +148,14 @@ export const api = {
     });
   },
 
+  getStreamUrl(trackId: string): Promise<string> {
+    return invoke<string>("subsonic_get_stream_url", { trackId });
+  },
+
+  getPlatformInfo(): Promise<{ os: string; isMobile: boolean }> {
+    return invoke<{ os: string; isMobile: boolean }>("get_platform_info");
+  },
+
   audioPlayTrack(trackId: string, durationHint?: number): Promise<void> {
     return invoke("audio_play_track", { trackId, durationHint });
   },
