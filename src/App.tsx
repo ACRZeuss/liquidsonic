@@ -2314,7 +2314,11 @@ export default function App() {
     if (seekTarget > 1.5) {
       setPositionSecs(seekTarget);
       if (connection.mode === "connected" && isTauriRuntime()) {
-        api.audioSeek(seekTarget).catch(() => {});
+        if (isMobilePlatformRef.current) {
+          mobileAudio.seek(seekTarget);
+        } else {
+          api.audioSeek(seekTarget).catch(() => {});
+        }
       }
     }
   }, [jamRole, isLoadingAudio, isPlaying, connection.mode]);
@@ -2325,6 +2329,40 @@ export default function App() {
       const delaySecs = Math.max(0, Math.min(3.5, (Date.now() - msg.sentAtMs) / 1000));
       const targetPos = msg.isPlaying ? msg.positionSecs + delaySecs : msg.positionSecs;
 
+      const pauseLocalEngine = async () => {
+        if (connection.mode !== "connected" || !isTauriRuntime()) return;
+        if (isMobilePlatformRef.current) {
+          mobileAudio.pause();
+        } else {
+          await api.audioPause().catch(() => {});
+        }
+      };
+
+      const resumeLocalEngine = async () => {
+        if (connection.mode !== "connected" || !isTauriRuntime()) return;
+        if (isMobilePlatformRef.current) {
+          await mobileAudio.resume().catch(() => {});
+        } else {
+          await api.audioResume().catch(() => {});
+        }
+      };
+
+      const seekLocalEngine = async (secs: number) => {
+        if (connection.mode !== "connected" || !isTauriRuntime()) return;
+        if (isMobilePlatformRef.current) {
+          mobileAudio.seek(secs);
+        } else {
+          await api.audioSeek(secs).catch(() => {});
+        }
+      };
+
+      const getLocalEngineStatus = async () => {
+        if (isMobilePlatformRef.current) {
+          return mobileAudio.getStatus();
+        }
+        return api.audioStatus().catch(() => null);
+      };
+
       if (msg.queue.length > 0) {
         setQueue(msg.queue);
         setQueueIndex(msg.queueIndex);
@@ -2333,9 +2371,7 @@ export default function App() {
       if (!msg.track) {
         if (isPlaying) {
           setIsPlaying(false);
-          if (connection.mode === "connected" && isTauriRuntime()) {
-            await api.audioPause().catch(() => {});
-          }
+          await pauseLocalEngine();
         }
         return;
       }
@@ -2348,15 +2384,13 @@ export default function App() {
           await startTrackAtIndex(
             msg.queue.length > 0 ? msg.queue : [msg.track],
             msg.queue.length > 0 ? msg.queueIndex : 0,
-            { recordHistory: false }
+            { recordHistory: false, forceLocal: true, startPositionSecs: targetPos }
           );
         } else {
           pendingRemoteSeekRef.current = null;
           setPositionSecs(targetPos);
           setIsPlaying(false);
-          if (connection.mode === "connected" && isTauriRuntime()) {
-            await api.audioPause().catch(() => {});
-          }
+          await pauseLocalEngine();
         }
         return;
       }
@@ -2364,31 +2398,27 @@ export default function App() {
       // Same track: sync Play/Pause & correct drift > 1.8s
       if (msg.isPlaying && !isPlaying) {
         if (connection.mode === "connected" && isTauriRuntime()) {
-          const st = await api.audioStatus().catch(() => null);
+          const st = await getLocalEngineStatus();
           if (!st || st.trackId !== msg.track.id) {
             pendingRemoteSeekRef.current = targetPos;
             await startTrackAtIndex(
               msg.queue.length > 0 ? msg.queue : [msg.track],
               msg.queue.length > 0 ? msg.queueIndex : 0,
-              { recordHistory: false }
+              { recordHistory: false, forceLocal: true, startPositionSecs: targetPos }
             );
             return;
           }
-          await api.audioResume().catch(() => {});
+          await resumeLocalEngine();
         }
         setIsPlaying(true);
       } else if (!msg.isPlaying && isPlaying) {
-        if (connection.mode === "connected" && isTauriRuntime()) {
-          await api.audioPause().catch(() => {});
-        }
+        await pauseLocalEngine();
         setIsPlaying(false);
       }
 
       if (Math.abs(positionRef.current - targetPos) > 1.8) {
         setPositionSecs(targetPos);
-        if (connection.mode === "connected" && isTauriRuntime()) {
-          await api.audioSeek(targetPos).catch(() => {});
-        }
+        await seekLocalEngine(targetPos);
       }
     },
     [connection.mode, currentTrack, isPlaying, startTrackAtIndex]

@@ -186,7 +186,7 @@ export function Titlebar({
 
         <button
           onClick={onToggleJam}
-          className={`hidden sm:flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+          className={`flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
             jamActive
               ? "border-fuchsia-400/45 bg-fuchsia-500/20 text-fuchsia-100 shadow-[0_0_16px_rgba(217,70,239,0.28)]"
               : "border-white/15 bg-white/[0.06] text-white/75 hover:bg-white/15 hover:text-white"
