@@ -1,6 +1,23 @@
 # LiquidSonic
 
-An ultra-lightweight **Navidrome / OpenSubsonic** desktop music client built with **Tauri v2**, **Rust**, and **React + Tailwind CSS**, inspired by Apple Music's modern **Liquid Glass** aesthetic.
+An ultra-lightweight **Navidrome / OpenSubsonic** desktop & mobile music client built with **Tauri v2**, **Rust**, and **React + Tailwind CSS**, inspired by Apple Music's modern **Liquid Glass** aesthetic.
+
+<p align="center">
+  <img src="docs/screenshots/desktop-playlist.png" alt="LiquidSonic Desktop Playlist & Floating Liquid Glass Player" width="100%" />
+</p>
+
+---
+
+## Screenshots
+
+| Fullscreen Synced Lyrics | LiquidSonic Connect (PC ↔ Mobile) |
+| :---: | :---: |
+| ![Fullscreen Synced Lyrics](docs/screenshots/fullscreen-lyrics.png) | ![LiquidSonic Connect Drawer](docs/screenshots/desktop-connect.png) |
+
+<p align="center">
+  <strong>Mobile UI (Android &amp; iOS)</strong><br /><br />
+  <img src="docs/screenshots/mobile-home.png" alt="LiquidSonic Mobile Home & Mini-Player" width="320" />
+</p>
 
 ---
 
@@ -26,7 +43,11 @@ An ultra-lightweight **Navidrome / OpenSubsonic** desktop music client built wit
 - **Full Paginated Library & Sorting:** Loads all albums, artists, and songs via paginated OpenSubsonic endpoints; `Songs` defaults to **Recently Added (Newest First)** with instant `F5` / `Ctrl+R` refresh without interrupting playback.
 - **Session Persistence:** Opens directly to **Home** with your last played song, queue, volume, shuffle, and repeat state restored per server.
 - **Discord Rich Presence:** Native `Listening` activity with live song progress bar and privacy-safe public cover artwork (no private Navidrome URLs or tokens are ever sent to Discord).
+- **LiquidSonic Connect (PC ↔ Mobile Remote Control):** Spotify Connect-style real-time device linking via private E2E-encrypted (`AES-256-GCM`) codes (`LSC-XXXXXX`) — see and control what's playing on your PC from your phone and transfer playback seamlessly with one-tap Handoff.
 - **LiquidSonic Jam (Listen Together):** Spotify Jam-style real-time synchronized listening with friends on the same Navidrome server — zero-setup AES-256-GCM end-to-end encrypted rooms via 6-character codes (`LS-XXXXXX`), shared queue, optional guest playback controls, automatic drift correction, and optional self-hosted WebSocket relay (`jam-server/`).
+- **Navidrome Now Playing & Scrobbling:** Full `/rest/scrobble` reporting (`Now Playing` on start + scrobble at 50% / 4 min) so Navidrome play counts, Recently Played, Most Played, and Last.fm / ListenBrainz stay up to date even when minimized to tray.
+- **In-App Playlist Management & Native OS Media Controls:** Create/delete playlists and add/remove tracks directly inside LiquidSonic, plus native Windows 11 SMTC / macOS Now Playing / Linux MPRIS support via `souvlaki`.
+- **Android & iOS Support (Tauri v2 Mobile):** Responsive Liquid Glass mobile layout with bottom dock, compact mini-player, and native HTML5 `<audio>` + `MediaSession` lock screen controls.
 - **System Tray & Global Media Keys:** Minimizes to the system tray on close and supports `MediaPlayPause`, `MediaTrackNext`, and `MediaTrackPrevious` globally.
 - **Built-in Demo Mode:** Try the full Liquid Glass interface and player immediately without connecting to a server.
 - **Multi-Language Localization (EN / TR):** Instant runtime switching between **English** and **Türkçe** via the titlebar or Settings modal, with OS language auto-detection and `localStorage` persistence.
