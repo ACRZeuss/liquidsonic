@@ -7,6 +7,7 @@ use crate::auth::{
     clear_credentials, load_credentials, save_credentials, Credentials, SavedServerInfo,
 };
 use crate::discord::{DiscordRpcManager, DiscordRpcStatus, PresencePayload};
+use crate::lyrics_index::{IndexSongInput, LyricSearchHit, LyricsIndexManager, LyricsIndexStatus};
 use crate::media_controls::{OsMediaManager, OsMediaPayload};
 use crate::subsonic::{
     AlbumDetail, AlbumSummary, ArtistSummary, PingResult, PlaylistDetail, PlaylistSummary,
@@ -18,6 +19,7 @@ pub struct AppState {
     pub audio: Arc<dyn AudioBackend>,
     pub discord: DiscordRpcManager,
     pub os_media: OsMediaManager,
+    pub lyrics_index: LyricsIndexManager,
 }
 
 #[tauri::command]
@@ -71,6 +73,7 @@ pub async fn restore_session(
 #[tauri::command]
 pub async fn disconnect_server(state: State<'_, AppState>) -> Result<(), String> {
     let _ = state.audio.stop();
+    state.lyrics_index.stop_indexing();
     state.subsonic.set_credentials(None).await;
     clear_credentials().map_err(|e| e.to_string())
 }
@@ -279,9 +282,68 @@ pub async fn subsonic_get_structured_lyrics(
     album: String,
     duration: Option<u64>,
 ) -> Result<Option<StructuredLyrics>, String> {
-    Ok(state
+    let res = state
         .subsonic
         .get_structured_lyrics(&song_id, &artist, &title, &album, duration)
+        .await;
+    if let Some(creds) = state.subsonic.get_credentials().await {
+        state
+            .lyrics_index
+            .upsert_song_lyrics(&creds.normalized_url(), &song_id, res.as_ref(), true)
+            .await;
+    }
+    Ok(res)
+}
+
+#[tauri::command]
+pub async fn lyrics_index_status(state: State<'_, AppState>) -> Result<LyricsIndexStatus, String> {
+    let server_url = state
+        .subsonic
+        .get_credentials()
+        .await
+        .map(|c| c.normalized_url());
+    Ok(state.lyrics_index.status(server_url.as_deref()).await)
+}
+
+#[tauri::command]
+pub async fn lyrics_index_start(
+    state: State<'_, AppState>,
+    songs: Vec<IndexSongInput>,
+    include_lrclib: bool,
+    force_reindex: bool,
+) -> Result<LyricsIndexStatus, String> {
+    let Some(creds) = state.subsonic.get_credentials().await else {
+        return Err("Sunucuya bağlı değil".to_string());
+    };
+    Ok(state
+        .lyrics_index
+        .start_indexing(
+            state.subsonic.clone(),
+            creds.normalized_url(),
+            songs,
+            include_lrclib,
+            force_reindex,
+        )
+        .await)
+}
+
+#[tauri::command]
+pub fn lyrics_index_stop(state: State<'_, AppState>) {
+    state.lyrics_index.stop_indexing();
+}
+
+#[tauri::command]
+pub async fn lyrics_search(
+    state: State<'_, AppState>,
+    query: String,
+    limit: Option<usize>,
+) -> Result<Vec<LyricSearchHit>, String> {
+    let Some(creds) = state.subsonic.get_credentials().await else {
+        return Ok(Vec::new());
+    };
+    Ok(state
+        .lyrics_index
+        .search_lyrics(&creds.normalized_url(), &query, limit.unwrap_or(30))
         .await)
 }
 

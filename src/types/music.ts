@@ -153,5 +153,22 @@ export interface StructuredLyrics {
   source: string;
 }
 
+export interface LyricSearchHit {
+  songId: string;
+  matchedLine: string;
+  prevLine?: string | null;
+  nextLine?: string | null;
+  startMs?: number | null;
+}
+
+export interface LyricsIndexStatus {
+  isIndexing: boolean;
+  indexedSongs: number;
+  songsWithLyrics: number;
+  totalSongs: number;
+  processedInRun: number;
+  pendingInRun: number;
+}
+
 export type SongSortKey = "newest" | "title" | "artist" | "album" | "duration";
 export type AlbumSortKey = "newest" | "name" | "artist" | "year";

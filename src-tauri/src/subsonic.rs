@@ -595,6 +595,61 @@ impl SubsonicClient {
         Ok(text)
     }
 
+    /// Fast Navidrome-only `getLyricsBySongId` lookup used by the background lyrics indexer
+    /// (skips external LRCLIB calls so local indexing stays fast and private).
+    pub async fn get_navidrome_lyrics_only(&self, song_id: &str) -> Option<StructuredLyrics> {
+        if song_id.is_empty() || song_id.starts_with("mock-") {
+            return None;
+        }
+        let root = self
+            .request_json("getLyricsBySongId", &[("id", song_id.to_string())])
+            .await
+            .ok()?;
+
+        let list = root
+            .get("lyricsList")
+            .and_then(|l| l.get("structuredLyrics"))
+            .and_then(|arr| arr.as_array())?;
+
+        let mut best_unsynced: Option<StructuredLyrics> = None;
+        for item in list {
+            let is_synced = item
+                .get("synced")
+                .and_then(|b| b.as_bool())
+                .unwrap_or(false);
+            let lines: Vec<LyricLine> = item
+                .get("line")
+                .and_then(|arr| arr.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .map(|l| LyricLine {
+                            start_ms: l.get("start").and_then(|s| s.as_u64()),
+                            text: clean_lyric_line(
+                                l.get("value").and_then(|v| v.as_str()).unwrap_or(""),
+                            ),
+                        })
+                        .filter(|l| !l.text.is_empty())
+                        .collect()
+                })
+                .unwrap_or_default();
+
+            if !lines.is_empty() {
+                let parsed = StructuredLyrics {
+                    synced: is_synced && lines.iter().any(|l| l.start_ms.is_some()),
+                    lines,
+                    source: "navidrome".to_string(),
+                };
+                if parsed.synced {
+                    return Some(parsed);
+                }
+                if best_unsynced.is_none() {
+                    best_unsynced = Some(parsed);
+                }
+            }
+        }
+        best_unsynced
+    }
+
     /// Fetches synced/plain lyrics via OpenSubsonic `getLyricsBySongId`, falling back to
     /// classic `getLyrics` and public LRCLIB (without sending any server credentials).
     pub async fn get_structured_lyrics(

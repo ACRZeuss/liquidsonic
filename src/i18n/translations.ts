@@ -178,7 +178,7 @@ export const translations = {
     "mobile.lyricsTab": "Lyrics",
 
     // Sidebar
-    "sidebar.searchPlaceholder": "Search songs, artists, albums...",
+    "sidebar.searchPlaceholder": "Search songs, artists, albums, lyrics...",
     "sidebar.clearSearch": "Clear search",
     "sidebar.home": "Home",
     "sidebar.explore": "Explore",
@@ -310,6 +310,14 @@ export const translations = {
     "sort.year": "Year",
     "sort.duration": "Duration",
     "search.resultsFor": "Results for “{query}”",
+    "search.matchedInLyrics": "Matched in Lyrics",
+    "search.jumpToLine": "Play from {time}",
+    "search.lyricsIndexReady": "Lyrics index: {withLyrics} songs with lyrics ({indexed}/{total} scanned)",
+    "search.lyricsIndexing": "Indexing lyrics… {processed}/{pending} ({withLyrics} found)",
+    "search.indexNavidrome": "Index Lyrics",
+    "search.indexWithLrclib": "Fill Missing via LRCLIB",
+    "search.stopIndexing": "Stop",
+    "search.noLyricIndexHint": "Index your Navidrome lyrics once to search songs by any lyric phrase.",
 
     // Toasts & Errors
     "toast.demoUpToDate": "Demo library is up to date",
@@ -494,7 +502,7 @@ export const translations = {
     "mobile.lyricsTab": "Sözler",
 
     // Sidebar
-    "sidebar.searchPlaceholder": "Şarkı, sanatçı, albüm ara...",
+    "sidebar.searchPlaceholder": "Şarkı, sanatçı, albüm, şarkı sözü ara...",
     "sidebar.clearSearch": "Aramayı temizle",
     "sidebar.home": "Ana Sayfa",
     "sidebar.explore": "Keşfet",
@@ -626,6 +634,14 @@ export const translations = {
     "sort.year": "Yıl",
     "sort.duration": "Süre",
     "search.resultsFor": "“{query}” için sonuçlar",
+    "search.matchedInLyrics": "Şarkı Sözlerinde Eşleşenler",
+    "search.jumpToLine": "{time} anından başlat",
+    "search.lyricsIndexReady": "Söz indeksi: {withLyrics} şarkıda söz bulundu ({indexed}/{total} tarandı)",
+    "search.lyricsIndexing": "Şarkı sözleri indeksleniyor… {processed}/{pending} ({withLyrics} söz bulundu)",
+    "search.indexNavidrome": "Sözleri İndeksle",
+    "search.indexWithLrclib": "Eksikleri LRCLIB'den Tamamla",
+    "search.stopIndexing": "Durdur",
+    "search.noLyricIndexHint": "Herhangi bir şarkı sözüyle şarkı bulmak için kütüphane sözlerini bir kez indeksle.",
 
     // Toasts & Errors
     "toast.demoUpToDate": "Demo kütüphanesi güncel",

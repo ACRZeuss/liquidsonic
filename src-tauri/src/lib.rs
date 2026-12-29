@@ -2,6 +2,7 @@ mod audio;
 mod auth;
 mod commands;
 mod discord;
+mod lyrics_index;
 mod media_controls;
 mod subsonic;
 
@@ -23,6 +24,7 @@ use crate::audio::NoopAudioBackend;
 use crate::audio::rodio_backend::RodioSymphoniaBackend;
 use crate::commands::AppState;
 use crate::discord::DiscordRpcManager;
+use crate::lyrics_index::LyricsIndexManager;
 use crate::media_controls::OsMediaManager;
 use crate::subsonic::SubsonicClient;
 
@@ -126,8 +128,10 @@ pub fn run() {
     let builder = builder.plugin(tauri_plugin_global_shortcut::Builder::new().build());
 
     let builder = builder.setup(|app| {
+        let app_data_dir = app.path().app_data_dir().ok();
+
         #[cfg(not(desktop))]
-        if let Ok(dir) = app.path().app_data_dir() {
+        if let Some(dir) = app_data_dir.clone() {
             auth::init_mobile_store_dir(dir);
         }
 
@@ -150,6 +154,7 @@ pub fn run() {
             audio: audio_backend,
             discord: DiscordRpcManager::new(),
             os_media: OsMediaManager::new(app.handle().clone(), hwnd),
+            lyrics_index: LyricsIndexManager::new(app_data_dir),
         };
         app.manage(state);
 
@@ -196,6 +201,10 @@ pub fn run() {
             commands::subsonic_search3,
             commands::subsonic_get_lyrics,
             commands::subsonic_get_structured_lyrics,
+            commands::lyrics_index_status,
+            commands::lyrics_index_start,
+            commands::lyrics_index_stop,
+            commands::lyrics_search,
             commands::subsonic_clear_cache,
             commands::subsonic_scrobble,
             commands::subsonic_get_stream_url,

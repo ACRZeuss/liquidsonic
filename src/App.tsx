@@ -1,6 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { ArrowLeft, ArrowUpDown, Disc3, Mic2, Music2, Play, Radio, Search, Sparkles } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowUpDown,
+  Disc3,
+  Loader2,
+  MessageSquareQuote,
+  Mic2,
+  Music2,
+  Play,
+  Radio,
+  Search,
+  Sparkles,
+  Square,
+} from "lucide-react";
 
 import { ConnectDrawer } from "./components/ConnectDrawer";
 import { CreatePlaylistModal } from "./components/CreatePlaylistModal";
@@ -59,6 +72,8 @@ import type {
   ConnectionState,
   DiscordRpcStatus,
   DiscordSettings,
+  LyricSearchHit,
+  LyricsIndexStatus,
   NavSection,
   PlaylistSummary,
   RepeatMode,
@@ -72,7 +87,7 @@ import {
   DEFAULT_AMBIENT_PALETTE,
   extractAmbientColors,
 } from "./utils/colorExtractor";
-import { formatAudioBadge, formatTotalDuration } from "./utils/format";
+import { formatAudioBadge, formatTime, formatTotalDuration } from "./utils/format";
 
 const DISCORD_STORAGE_KEY = "liquidsonic.discord.settings";
 const LAST_PLAYBACK_STORAGE_KEY = "liquidsonic.lastPlayback.v1";
@@ -85,6 +100,22 @@ const CONNECT_RELAY_STORAGE_KEY = "liquidsonic.connect.relayUrl";
 function detectInitialMobile(): boolean {
   if (typeof navigator === "undefined") return false;
   return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+}
+
+function foldTurkishText(input: string): string {
+  return input
+    .replace(/İ/g, "i")
+    .replace(/I/g, "ı")
+    .toLowerCase()
+    .replace(/[ç]/g, "c")
+    .replace(/[ğ]/g, "g")
+    .replace(/[ı]/g, "i")
+    .replace(/[ö]/g, "o")
+    .replace(/[ş]/g, "s")
+    .replace(/[ü]/g, "u")
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 interface SavedPlaybackState {
@@ -216,6 +247,9 @@ export default function App() {
     };
   });
   const [searchResults, setSearchResults] = useState<SearchResults | null>(null);
+  const [lyricHits, setLyricHits] = useState<LyricSearchHit[]>([]);
+  const [lyricsIndexStatus, setLyricsIndexStatus] = useState<LyricsIndexStatus | null>(null);
+  const lyricsAutoIndexedServerRef = useRef<string | null>(null);
   const [coverMap, setCoverMap] = useState<Record<string, string>>({});
   const fetchingCoversRef = useRef<Set<string>>(new Set());
   const coverQueueRef = useRef<string[]>([]);
@@ -1536,12 +1570,102 @@ export default function App() {
   const ensureCoverArtRef = useRef(ensureCoverArt);
   ensureCoverArtRef.current = ensureCoverArt;
 
+  const allSongsById = useMemo(() => {
+    const map = new Map<string, Track>();
+    for (const s of allSongs) map.set(s.id, s);
+    for (const s of MOCK_TRACKS) {
+      if (!map.has(s.id)) map.set(s.id, s);
+    }
+    return map;
+  }, [allSongs]);
+
+  const resolvedLyricHits = useMemo(() => {
+    return lyricHits
+      .map((hit) => {
+        const track = allSongsById.get(hit.songId);
+        return track ? { hit, track } : null;
+      })
+      .filter((x): x is { hit: LyricSearchHit; track: Track } => x !== null);
+  }, [lyricHits, allSongsById]);
+
+  const startLyricsIndexing = useCallback(
+    async (includeLrclib: boolean, forceReindex = false) => {
+      if (connection.mode !== "connected" || !isTauriRuntime() || allSongs.length === 0) return;
+      try {
+        const payload = allSongs.map((s) => ({
+          id: s.id,
+          title: s.title,
+          artist: s.artist,
+          album: s.album,
+          duration: s.duration ?? null,
+        }));
+        const st = await api.lyricsIndexStart(payload, includeLrclib, forceReindex);
+        setLyricsIndexStatus(st);
+      } catch {
+        // ignore
+      }
+    },
+    [allSongs, connection.mode]
+  );
+
+  const stopLyricsIndexing = useCallback(async () => {
+    if (!isTauriRuntime()) return;
+    await api.lyricsIndexStop().catch(() => {});
+    const st = await api.lyricsIndexStatus().catch(() => null);
+    if (st) setLyricsIndexStatus(st);
+  }, []);
+
+  // Auto-run lightweight Navidrome-only incremental lyrics indexing once per connected server
+  useEffect(() => {
+    if (connection.mode !== "connected" || !isTauriRuntime() || allSongs.length === 0) {
+      setLyricsIndexStatus(null);
+      return;
+    }
+    let cancelled = false;
+    api
+      .lyricsIndexStatus()
+      .then((st) => {
+        if (cancelled) return;
+        setLyricsIndexStatus(st);
+        if (
+          lyricsAutoIndexedServerRef.current !== connection.serverUrl &&
+          !st.isIndexing &&
+          st.indexedSongs < allSongs.length
+        ) {
+          lyricsAutoIndexedServerRef.current = connection.serverUrl;
+          void startLyricsIndexing(false, false);
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [connection.mode, connection.serverUrl, allSongs.length, startLyricsIndexing]);
+
+  // Poll lyrics index progress ONLY while actively indexing
+  useEffect(() => {
+    if (!lyricsIndexStatus?.isIndexing || connection.mode !== "connected" || !isTauriRuntime()) {
+      return;
+    }
+    const interval = window.setInterval(() => {
+      api
+        .lyricsIndexStatus()
+        .then((st) => {
+          setLyricsIndexStatus(st);
+        })
+        .catch(() => {});
+    }, 1200);
+    return () => window.clearInterval(interval);
+  }, [lyricsIndexStatus?.isIndexing, connection.mode]);
+
   const handleSearchChange = useCallback((nextQuery: string) => {
     setSearchQuery(nextQuery);
     if (nextQuery.trim()) {
       setActiveNav("search");
     } else {
       setSearchResults(null);
+      setLyricHits([]);
       setActiveNav((prev) => (prev === "search" ? "home" : prev));
     }
   }, []);
@@ -1550,22 +1674,33 @@ export default function App() {
     const q = searchQuery.trim();
     if (!q) {
       setSearchResults(null);
+      setLyricHits([]);
       return;
     }
 
     const timer = window.setTimeout(async () => {
       if (connection.mode === "connected" && isTauriRuntime()) {
         try {
-          const res = await api.search3(q);
+          const [res, hits] = await Promise.all([
+            api.search3(q),
+            q.length >= 2 ? api.searchLyrics(q, 24).catch(() => []) : Promise.resolve([]),
+          ]);
           setSearchResults(res);
+          setLyricHits(hits);
           res.artists.slice(0, 10).forEach((a) => ensureCoverArtRef.current(a.coverArt));
           res.albums.slice(0, 10).forEach((a) => ensureCoverArtRef.current(a.coverArt));
           res.songs.slice(0, 15).forEach((s) => ensureCoverArtRef.current(s.coverArt));
+          hits.slice(0, 15).forEach((h) => {
+            const tr = allSongsById.get(h.songId);
+            if (tr?.coverArt) ensureCoverArtRef.current(tr.coverArt);
+          });
         } catch {
           setSearchResults({ artists: [], albums: [], songs: [] });
+          setLyricHits([]);
         }
       } else {
         const lower = q.toLowerCase();
+        const foldedQ = foldTurkishText(q);
         setSearchResults({
           artists: MOCK_ARTISTS.filter((a) => a.name.toLowerCase().includes(lower)),
           albums: MOCK_ALBUMS.filter(
@@ -1579,11 +1714,37 @@ export default function App() {
               t.album.toLowerCase().includes(lower)
           ),
         });
+        if (foldedQ.length >= 2) {
+          const demoHits: LyricSearchHit[] = [];
+          for (const tr of MOCK_TRACKS) {
+            if (!tr.lyrics) continue;
+            const rawLines = tr.lyrics.split("\n").map((l) => l.trim()).filter(Boolean);
+            const stepMs = Math.max(
+              3500,
+              Math.floor((tr.duration * 1000) / Math.max(1, rawLines.length + 1))
+            );
+            for (let i = 0; i < rawLines.length; i++) {
+              if (foldTurkishText(rawLines[i]).includes(foldedQ)) {
+                demoHits.push({
+                  songId: tr.id,
+                  matchedLine: rawLines[i],
+                  prevLine: i > 0 ? rawLines[i - 1] : null,
+                  nextLine: i + 1 < rawLines.length ? rawLines[i + 1] : null,
+                  startMs: (i + 1) * stepMs,
+                });
+                break;
+              }
+            }
+          }
+          setLyricHits(demoHits);
+        } else {
+          setLyricHits([]);
+        }
       }
     }, 220);
 
     return () => window.clearTimeout(timer);
-  }, [searchQuery, connection.mode]);
+  }, [searchQuery, connection.mode, allSongsById, lyricsIndexStatus?.songsWithLyrics]);
 
   // Selection handlers
   const handleSelectPlaylist = useCallback(
@@ -3998,11 +4159,187 @@ export default function App() {
               </div>
 
               {searchQuery.trim() && (
-                <div className="flex items-center gap-2.5">
-                  <Search className="h-5 w-5 text-white/60" />
-                  <h2 className="text-xl md:text-2xl font-bold tracking-tight">
-                    {t("search.resultsFor", { query: searchQuery })}
-                  </h2>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <Search className="h-5 w-5 text-white/60" />
+                    <h2 className="text-xl md:text-2xl font-bold tracking-tight">
+                      {t("search.resultsFor", { query: searchQuery })}
+                    </h2>
+                  </div>
+                </div>
+              )}
+
+              {/* Compact Local Lyrics Index Status & Controls (Connected Navidrome Mode) */}
+              {connection.mode === "connected" && isTauriRuntime() && allSongs.length > 0 && (
+                <div className="glass-card flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3">
+                  <div className="flex min-w-0 items-center gap-2.5 text-xs text-white/75">
+                    {lyricsIndexStatus?.isIndexing ? (
+                      <Loader2 className="h-4 w-4 shrink-0 animate-spin text-violet-300" />
+                    ) : (
+                      <MessageSquareQuote className="h-4 w-4 shrink-0 text-violet-300" />
+                    )}
+                    <div className="min-w-0">
+                      <div className="truncate font-medium text-white/90">
+                        {lyricsIndexStatus?.isIndexing
+                          ? t("search.lyricsIndexing", {
+                              processed: lyricsIndexStatus.processedInRun,
+                              pending: lyricsIndexStatus.pendingInRun,
+                              withLyrics: lyricsIndexStatus.songsWithLyrics,
+                            })
+                          : lyricsIndexStatus && lyricsIndexStatus.indexedSongs > 0
+                            ? t("search.lyricsIndexReady", {
+                                withLyrics: lyricsIndexStatus.songsWithLyrics,
+                                indexed: lyricsIndexStatus.indexedSongs,
+                                total: Math.max(allSongs.length, lyricsIndexStatus.totalSongs),
+                              })
+                            : t("search.noLyricIndexHint")}
+                      </div>
+                      {lyricsIndexStatus?.isIndexing && lyricsIndexStatus.pendingInRun > 0 && (
+                        <div className="mt-1.5 h-1.5 w-48 max-w-full overflow-hidden rounded-full bg-white/15">
+                          <div
+                            className="h-full rounded-full bg-violet-400 transition-[width] duration-300"
+                            style={{
+                              width: `${Math.min(
+                                100,
+                                Math.round(
+                                  (lyricsIndexStatus.processedInRun /
+                                    Math.max(1, lyricsIndexStatus.pendingInRun)) *
+                                    100
+                                )
+                              )}%`,
+                            }}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {lyricsIndexStatus?.isIndexing ? (
+                      <button
+                        onClick={() => void stopLyricsIndexing()}
+                        className="flex items-center gap-1.5 rounded-full border border-rose-400/35 bg-rose-500/15 px-3 py-1.5 text-[11px] font-semibold text-rose-200 hover:bg-rose-500/25 transition"
+                      >
+                        <Square className="h-3 w-3 fill-current" />
+                        <span>{t("search.stopIndexing")}</span>
+                      </button>
+                    ) : (
+                      <>
+                        <button
+                          onClick={() => void startLyricsIndexing(false, false)}
+                          className="glass-pill rounded-full px-3 py-1.5 text-[11px] font-semibold text-white"
+                        >
+                          {t("search.indexNavidrome")}
+                        </button>
+                        <button
+                          onClick={() => void startLyricsIndexing(true, false)}
+                          className="rounded-full border border-violet-300/30 bg-violet-500/15 px-3 py-1.5 text-[11px] font-semibold text-violet-100 hover:bg-violet-500/25 transition"
+                        >
+                          {t("search.indexWithLrclib")}
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Matched in Lyrics Section */}
+              {resolvedLyricHits.length > 0 && (
+                <div>
+                  <div className="mb-3 flex items-center gap-2">
+                    <MessageSquareQuote className="h-4 w-4 text-violet-300" />
+                    <h3 className="text-sm font-semibold uppercase tracking-wider text-white/65">
+                      {t("search.matchedInLyrics")} ({resolvedLyricHits.length})
+                    </h3>
+                  </div>
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                    {resolvedLyricHits.map(({ hit, track }, idx) => {
+                      const cover = resolveCover(track.coverArt);
+                      const badge = formatAudioBadge(track.suffix, track.bitRate);
+                      const isCurrent = currentTrack?.id === track.id;
+                      const jumpSecs =
+                        typeof hit.startMs === "number" ? Math.max(0, hit.startMs / 1000 - 0.4) : 0;
+                      const hitTracks = resolvedLyricHits.map((x) => x.track);
+
+                      return (
+                        <button
+                          key={`${hit.songId}-${idx}`}
+                          onClick={() =>
+                            startTrackAtIndex(hitTracks, idx, {
+                              startPositionSecs: jumpSecs > 0 ? jumpSecs : undefined,
+                            })
+                          }
+                          className={`group flex items-start gap-3.5 rounded-2xl border p-3.5 text-left transition ${
+                            isCurrent
+                              ? "glass-active-row border-white/25"
+                              : "glass-card hover:bg-white/10"
+                          }`}
+                        >
+                          <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-xl border border-white/15 bg-white/10">
+                            {cover ? (
+                              <img
+                                src={cover}
+                                alt={track.title}
+                                className="h-full w-full object-cover"
+                              />
+                            ) : (
+                              <div className="flex h-full w-full items-center justify-center">
+                                <Music2 className="h-5 w-5 text-white/45" />
+                              </div>
+                            )}
+                            <div className="absolute inset-0 flex items-center justify-center bg-black/45 opacity-0 group-hover:opacity-100 transition">
+                              <Play className="h-5 w-5 fill-white text-white translate-x-[1px]" />
+                            </div>
+                          </div>
+
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex min-w-0 items-center gap-1.5">
+                                <span className="truncate text-sm font-semibold text-white">
+                                  {track.title}
+                                </span>
+                                {badge && (
+                                  <span className="shrink-0 rounded border border-white/15 bg-white/10 px-1.5 py-[1px] text-[9.5px] font-semibold text-white/75">
+                                    {badge}
+                                  </span>
+                                )}
+                              </div>
+                              {typeof hit.startMs === "number" && (
+                                <span
+                                  title={t("search.jumpToLine", {
+                                    time: formatTime(hit.startMs / 1000),
+                                  })}
+                                  className="shrink-0 inline-flex items-center gap-1 rounded-full border border-violet-300/35 bg-violet-500/20 px-2 py-0.5 text-[10.5px] font-semibold tabular-nums text-violet-100"
+                                >
+                                  <Play className="h-2.5 w-2.5 fill-current" />
+                                  {formatTime(hit.startMs / 1000)}
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="truncate text-xs text-white/55">
+                              {track.artist}
+                              {track.album ? ` — ${track.album}` : ""}
+                            </div>
+
+                            <div className="mt-2 rounded-xl border border-white/10 bg-black/25 px-3 py-2 text-xs leading-relaxed">
+                              {hit.prevLine && (
+                                <div className="truncate text-[11px] text-white/35">
+                                  {hit.prevLine}
+                                </div>
+                              )}
+                              <div className="font-semibold text-white">“{hit.matchedLine}”</div>
+                              {hit.nextLine && (
+                                <div className="truncate text-[11px] text-white/45">
+                                  {hit.nextLine}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
 
@@ -4012,7 +4349,9 @@ export default function App() {
 
               {(!searchResults ||
                 searchResults.songs.length > 0 ||
-                (searchResults.albums.length === 0 && searchResults.artists.length === 0)) && (
+                (searchResults.albums.length === 0 &&
+                  searchResults.artists.length === 0 &&
+                  resolvedLyricHits.length === 0)) && (
                 <div>
                   <h3 className="mb-3 text-sm font-semibold uppercase tracking-wider text-white/55">
                     {t("common.songs")}

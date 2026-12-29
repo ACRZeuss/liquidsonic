@@ -5,6 +5,8 @@ import type {
   ArtistSummary,
   DiscordPresencePayload,
   DiscordRpcStatus,
+  LyricSearchHit,
+  LyricsIndexStatus,
   PingResult,
   PlaybackStatus,
   PlaylistDetail,
@@ -134,6 +136,30 @@ export const api = {
       album,
       duration,
     });
+  },
+
+  lyricsIndexStatus(): Promise<LyricsIndexStatus> {
+    return invoke<LyricsIndexStatus>("lyrics_index_status");
+  },
+
+  lyricsIndexStart(
+    songs: { id: string; title: string; artist: string; album: string; duration?: number | null }[],
+    includeLrclib = false,
+    forceReindex = false
+  ): Promise<LyricsIndexStatus> {
+    return invoke<LyricsIndexStatus>("lyrics_index_start", {
+      songs,
+      includeLrclib,
+      forceReindex,
+    });
+  },
+
+  lyricsIndexStop(): Promise<void> {
+    return invoke("lyrics_index_stop");
+  },
+
+  searchLyrics(query: string, limit = 30): Promise<LyricSearchHit[]> {
+    return invoke<LyricSearchHit[]>("lyrics_search", { query, limit });
   },
 
   clearCoverCache(): Promise<void> {
